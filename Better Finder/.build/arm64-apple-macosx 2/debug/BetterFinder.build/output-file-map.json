@@ -1,0 +1,12 @@
+{
+  "": {
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinder.build/master.swiftdeps"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinder/main.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinder.build/main.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinder.build/main.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinder.build/main~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinder.build/main.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinder.build/main.dia"
+  }
+}

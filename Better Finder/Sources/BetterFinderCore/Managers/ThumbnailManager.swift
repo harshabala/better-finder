@@ -1,0 +1,118 @@
+import AppKit
+import QuickLookThumbnailing
+import UniformTypeIdentifiers
+import CryptoKit
+
+final class ThumbnailManager {
+    static let shared = ThumbnailManager()
+    
+    private let cache = NSCache<NSString, NSImage>()
+    private let ioQueue = DispatchQueue(label: "BetterFinder.ThumbnailIO", qos: .utility)
+    private let generator = QLThumbnailGenerator.shared
+    private let fileManager = FileManager.default
+    
+    private init() {
+        cache.countLimit = 400
+    }
+    
+    func supportsThumbnail(for url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
+        return type.conforms(to: .image) ||
+            type.conforms(to: .movie) ||
+            type.conforms(to: .pdf)
+    }
+    
+    func cachedThumbnail(for url: URL, size: CGSize) -> NSImage? {
+        let key = cacheKey(for: url, size: size)
+        if let image = cache.object(forKey: key as NSString) {
+            return image
+        }
+        let diskURL = diskURLForKey(key)
+        if let data = try? Data(contentsOf: diskURL),
+           let image = NSImage(data: data) {
+            cache.setObject(image, forKey: key as NSString)
+            return image
+        }
+        return nil
+    }
+    
+    func requestThumbnail(for url: URL, size: CGSize, completion: @escaping (NSImage?) -> Void) {
+        if let cached = cachedThumbnail(for: url, size: size) {
+            completion(cached)
+            return
+        }
+        
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: size,
+            scale: NSScreen.main?.backingScaleFactor ?? 2.0,
+            representationTypes: .all
+        )
+        
+        generator.generateBestRepresentation(for: request) { [weak self] rep, _ in
+            guard let self else { return }
+            guard let rep else {
+                completion(nil)
+                return
+            }
+            let image = NSImage(cgImage: rep.cgImage, size: size)
+            let key = self.cacheKey(for: url, size: size)
+            self.cache.setObject(image, forKey: key as NSString)
+            self.persist(image: image, key: key)
+            completion(image)
+        }
+    }
+    
+    func prefetchThumbnails(for urls: [URL], size: CGSize) {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            for url in urls {
+                if self.cachedThumbnail(for: url, size: size) != nil {
+                    continue
+                }
+                let request = QLThumbnailGenerator.Request(
+                    fileAt: url,
+                    size: size,
+                    scale: NSScreen.main?.backingScaleFactor ?? 2.0,
+                    representationTypes: .all
+                )
+                self.generator.generateBestRepresentation(for: request) { [weak self] rep, _ in
+                    guard let self, let rep else { return }
+                    let image = NSImage(cgImage: rep.cgImage, size: size)
+                    let key = self.cacheKey(for: url, size: size)
+                    self.cache.setObject(image, forKey: key as NSString)
+                    self.persist(image: image, key: key)
+                }
+            }
+        }
+    }
+    
+    // MARK: - Disk Cache
+    
+    private func cacheKey(for url: URL, size: CGSize) -> String {
+        let mod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let base = "\(url.path)-\(mod)-\(Int(size.width))x\(Int(size.height))"
+        let digest = SHA256.hash(data: Data(base.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+    
+    private func diskURLForKey(_ key: String) -> URL {
+        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let dir = support?.appendingPathComponent("BetterFinder/Thumbnails", isDirectory: true)
+        if let dir {
+            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir.appendingPathComponent("\(key).png")
+        }
+        return URL(fileURLWithPath: "/tmp/\(key).png")
+    }
+    
+    private func persist(image: NSImage, key: String) {
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let pngData = bitmap.representation(using: .png, properties: [:]) else { return }
+        let url = diskURLForKey(key)
+        try? pngData.write(to: url)
+    }
+}
+
+// QLThumbnailRepresentation.cgImage is non-optional in current SDKs.

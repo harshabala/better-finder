@@ -1,0 +1,12 @@
+import Foundation
+
+protocol FileListViewProtocol: AnyObject {
+    var delegate: ModernFileListDelegate? { get set }
+    func setFiles(_ files: [FileMetadata])
+    func appendFiles(_ newFiles: [FileMetadata])
+    func resetFiles()
+    func setFlattened(_ enabled: Bool, baseDirectory: URL)
+    func setDisplayMode(_ mode: FileListDisplayMode)
+    func selectedFile() -> FileMetadata?
+    func selectedFiles() -> [FileMetadata]
+}

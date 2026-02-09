@@ -1,0 +1,13 @@
+{
+  "": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/BetterFinderIndexer.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/BetterFinderIndexer.o",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/master.swiftdeps"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderIndexer/main.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/main.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/main~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/main.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderIndexer.build/main.dia"
+  }
+}
