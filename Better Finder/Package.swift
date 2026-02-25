@@ -23,7 +23,8 @@ let package = Package(
                 "Views/MetalShell/MetalShellView 2.swift"
             ],
             resources: [
-                .process("App/AppIcon.png")
+                .process("App/AppIcon.png"),
+                .process("Views/Modern/Metal/Shaders.metal")
             ],
             linkerSettings: [
                 .linkedFramework("Quartz"),

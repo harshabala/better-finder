@@ -10,6 +10,7 @@ class ModernSidebarView: NSView {
     private weak var selectedItemView: SidebarItemView?
     
     private var favoritesSection: SidebarSection!
+    private var recentsSection: SidebarSection!
     private var flattenedSection: SidebarSection!
     private var flattenedSearchesSection: SidebarSection!
     private var placesSection: SidebarSection!
@@ -100,6 +101,11 @@ class ModernSidebarView: NSView {
         favoritesSection = SidebarSection(title: "FAVORITES")
         favoritesSection.delegate = self
         stackView.addArrangedSubview(favoritesSection)
+        
+        // Recents - shows recently visited folders
+        recentsSection = SidebarSection(title: "RECENTS")
+        recentsSection.delegate = self
+        stackView.addArrangedSubview(recentsSection)
 
         // Flattened Roots
         flattenedSection = SidebarSection(title: "FLATTENED")
@@ -117,25 +123,33 @@ class ModernSidebarView: NSView {
         
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
+        let rootURL = URL(fileURLWithPath: "/")
+        let rootName = (try? rootURL.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? "Macintosh HD"
         
         let places: [(String, URL, String)] = [
+            (rootName, rootURL, "internaldrive.fill"),
             ("Desktop", home.appendingPathComponent("Desktop"), "desktopcomputer"),
             ("Documents", home.appendingPathComponent("Documents"), "doc.text.fill"),
             ("Downloads", home.appendingPathComponent("Downloads"), "arrow.down.circle.fill"),
-            ("Applications", URL(fileURLWithPath: "/Applications"), "app.fill")
+            ("Applications", URL(fileURLWithPath: "/Applications"), "app.fill"),
+            ("Trash", TrashManager.shared.trashURL, "trash")
         ]
         
         for (name, url, icon) in places {
-            let item = SidebarItem(name: name, url: url, iconName: icon, opensFlattened: false, searchQuery: nil)
+            let item = SidebarItem(name: name, url: url, iconName: icon, opensFlattened: false, searchQuery: nil, isTrash: name == "Trash")
             placesSection.addItem(item)
         }
         
         stackView.addArrangedSubview(placesSection)
         
-        // Load saved favorites
+        // Load saved items
         loadFavorites()
+        loadRecents()
         loadFlattenedRoots()
         loadFlattenedSearches()
+        
+        // Observe recents changes
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadRecents), name: .recentLocationsDidChange, object: nil)
     }
     
     private func loadFavorites() {
@@ -146,6 +160,18 @@ class ModernSidebarView: NSView {
                 favoritesSection.addItem(item)
             }
         }
+    }
+    
+    private func loadRecents() {
+        recentsSection.clearItems()
+        for url in RecentLocationsManager.shared.recentLocations {
+            let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "clock", opensFlattened: false, searchQuery: nil)
+            recentsSection.addItem(item)
+        }
+    }
+    
+    @objc private func reloadRecents() {
+        loadRecents()
     }
 
     private func loadFlattenedRoots() {
@@ -316,6 +342,11 @@ class SidebarSection: NSView {
         stackView.addArrangedSubview(itemView)
         itemView.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
     }
+    
+    func clearItems() {
+        items.removeAll()
+        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    }
 }
 
 // MARK: - Sidebar Item
@@ -325,6 +356,7 @@ struct SidebarItem {
     let iconName: String
     let opensFlattened: Bool
     let searchQuery: String?
+    var isTrash: Bool = false
 }
 
 class SidebarItemView: NSView {
@@ -405,28 +437,40 @@ class SidebarItemView: NSView {
         onTap?()
     }
     
+    override func rightMouseDown(with event: NSEvent) {
+        guard item.isTrash else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        
+        let menu = NSMenu()
+        let emptyItem = NSMenuItem(title: "Empty Trash", action: #selector(emptyTrash), keyEquivalent: "")
+        emptyItem.target = self
+        menu.addItem(emptyItem)
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+    
+    @objc private func emptyTrash() {
+        TrashManager.shared.emptyTrash()
+    }
+    
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        updateAppearance(animated: true)
+        updateAppearance(animated: false)
     }
     
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        updateAppearance(animated: true)
+        updateAppearance(animated: false)
     }
     
     private func updateAppearance(animated: Bool) {
-        let duration = animated ? DesignSystem.Animation.fast : 0
-        
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            if isSelected {
-                animator().layer?.backgroundColor = DesignSystem.Colors.selection.nsColor.cgColor
-            } else if isHovered {
-                animator().layer?.backgroundColor = DesignSystem.Colors.surfaceHover.nsColor.cgColor
-            } else {
-                animator().layer?.backgroundColor = NSColor.clear.cgColor
-            }
+        if isSelected {
+            layer?.backgroundColor = DesignSystem.Colors.selection.nsColor.cgColor
+        } else if isHovered {
+            layer?.backgroundColor = DesignSystem.Colors.surfaceHover.nsColor.cgColor
+        } else {
+            layer?.backgroundColor = NSColor.clear.cgColor
         }
         
         if isSelected {

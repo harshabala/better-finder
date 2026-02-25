@@ -1,0 +1,5 @@
+Building for production...
+[0/2] Compiling BetterFinderIndexerCPP main.cpp
+[1/3] Write Objects.LinkFileList
+[2/3] Linking BetterFinderIndexerCPP
+Build of product 'BetterFinderIndexerCPP' complete! (1.80s)

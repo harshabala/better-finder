@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Quartz
 
-class MainWindowController: NSWindowController {
+class MainWindowController: NSWindowController, FileListControllerDelegate, NSWindowRestoration {
     
     // MARK: - Controllers
     private let sidebarView = ModernSidebarView()
@@ -30,9 +30,11 @@ class MainWindowController: NSWindowController {
     
     // MARK: - Quick Look
     private var quickLookItems: [URL] = []
+    private var didPerformWindowSetup = false
     
     // MARK: - Init
     convenience init() {
+        print("[MainWindowController] convenience init started")
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -46,19 +48,21 @@ class MainWindowController: NSWindowController {
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
         window.backgroundColor = DesignSystem.Colors.background.nsColor
+        print("[MainWindowController] Window created")
         
         self.init(window: window)
+        print("[MainWindowController] Calling setupSplitView")
         
         setupSplitView()
         loadDisplayModePreference()
         setupToolbar()
-        setupDelegates()
+        print("[MainWindowController] convenience init completed")
     }
     
     override init(window: NSWindow?) {
         self.paneContainer = PaneContainerController(
             initialDirectory: FileManager.default.homeDirectoryForCurrentUser,
-            delegate: nil
+            delegate: nil  // Will be set in windowDidLoad
         )
         super.init(window: window)
     }
@@ -66,7 +70,7 @@ class MainWindowController: NSWindowController {
     init(fileListController: FileListController) {
         self.paneContainer = PaneContainerController(
             initialDirectory: fileListController.currentDirectoryURL(),
-            delegate: nil
+            delegate: nil  // Will be set in windowDidLoad
         )
         super.init(window: nil)
     }
@@ -74,55 +78,131 @@ class MainWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError() }
     
     private func setupSplitView() {
+        print("[MainWindowController] setupSplitView started")
         splitViewController.splitView.isVertical = true
         splitViewController.splitView.dividerStyle = .thin
         
         // Sidebar
+        print("[MainWindowController] Creating sidebar...")
         sidebarItem = NSSplitViewItem(viewController: NSViewController())
         sidebarItem.viewController.view = sidebarView
         sidebarItem.minimumThickness = DesignSystem.Layout.sidebarMinWidth
         sidebarItem.maximumThickness = DesignSystem.Layout.sidebarMaxWidth
         sidebarItem.canCollapse = true
         sidebarItem.holdingPriority = .init(250)
+        print("[MainWindowController] Adding sidebar to split view...")
         splitViewController.addSplitViewItem(sidebarItem)
+        print("[MainWindowController] Sidebar added")
         
         // Content
+        print("[MainWindowController] Creating content item...")
         contentItem = NSSplitViewItem(viewController: paneContainer)
         contentItem.minimumThickness = 400
         contentItem.holdingPriority = .init(100)
+        print("[MainWindowController] Adding content to split view...")
         splitViewController.addSplitViewItem(contentItem)
+        print("[MainWindowController] Content added")
         
         // Inspector
+        print("[MainWindowController] Creating inspector...")
         inspectorItem = NSSplitViewItem(viewController: inspectorController)
         inspectorItem.minimumThickness = DesignSystem.Layout.inspectorMinWidth
         inspectorItem.maximumThickness = DesignSystem.Layout.inspectorMaxWidth
         inspectorItem.canCollapse = true
         inspectorItem.isCollapsed = false
         inspectorItem.holdingPriority = .init(250)
+        print("[MainWindowController] Adding inspector to split view...")
         splitViewController.addSplitViewItem(inspectorItem)
+        print("[MainWindowController] Inspector added")
         
-        contentViewController = splitViewController
-        if let contentView = window?.contentView {
-            splitViewController.view.frame = contentView.bounds
-            splitViewController.view.autoresizingMask = [.width, .height]
-        }
+        // DON'T set contentViewController here - it triggers view loading during init!
+        // Will be set in windowDidLoad() instead
+        print("[MainWindowController] setupSplitView completed")
     }
     
     override func windowDidLoad() {
+        print("[MainWindowController] ⚠️ windowDidLoad ENTRY - before super.windowDidLoad()")
         super.windowDidLoad()
+        print("[MainWindowController] windowDidLoad called - after super.windowDidLoad()")
+        performWindowSetup()
+    }
+    
+    func performWindowSetup() {
+        guard !didPerformWindowSetup else { return }
+        didPerformWindowSetup = true
+        print("[MainWindowController] performWindowSetup started")
+        
+        // Set the contentViewController - this triggers view loading
+        contentViewController = splitViewController
+        print("[MainWindowController] contentViewController assigned")
+        
+        // Set up delegates
+        setupDelegates()
+        paneContainer.setFileDelegate(self)
+        print("[MainWindowController] Delegates configured")
+        
+        // Apply split positions
         applyInitialSplitPositions()
+        
+        // Show the window
+        // Stability mode: disable window state restoration to avoid stale/invalid
+        // restored payloads causing blank startup windows.
+        window?.isRestorable = false
+        window?.identifier = NSUserInterfaceItemIdentifier("MainWindow")
+        window?.restorationClass = nil
+
+        if let contentVC = contentViewController {
+            window?.makeFirstResponder(contentVC)
+        }
+    }
+    
+    // MARK: - State Restoration
+    override func encodeRestorableState(with coder: NSCoder) {
+        super.encodeRestorableState(with: coder)
+        // Encode current directory if possible
+        if let dir = paneContainer.activeFileListController()?.currentDirectoryURL() {
+            coder.encode(dir, forKey: "CurrentDirectory")
+        }
+    }
+    
+    override func restoreState(with coder: NSCoder) {
+        super.restoreState(with: coder)
+        if let url = coder.decodeObject(of: NSURL.self, forKey: "CurrentDirectory") as URL? {
+            let isReachable = (try? url.checkResourceIsReachable()) ?? false
+            let target = isReachable ? url : FileManager.default.homeDirectoryForCurrentUser
+            paneContainer.openDirectory(target, inNewTab: false)
+        }
+    }
+    
+    static func restoreWindow(withIdentifier identifier: NSUserInterfaceItemIdentifier, state: NSCoder, completionHandler: @escaping (NSWindow?, Error?) -> Void) {
+        let controller = MainWindowController()
+        // We let the restoreState instance method handle the actual data restoration later
+        completionHandler(controller.window, nil)
     }
     
     private func applyInitialSplitPositions() {
         let splitView = splitViewController.splitView
-        
-        // Ensure sidebar gets a sane width.
-        splitView.setPosition(DesignSystem.Layout.sidebarMinWidth, ofDividerAt: 0)
-        
-        // Ensure inspector stays visible with a sane width.
-        let totalWidth = splitView.bounds.width
+        splitView.layoutSubtreeIfNeeded()
+
+        var totalWidth = splitView.bounds.width
+        if totalWidth <= 0 {
+            totalWidth = window?.contentLayoutRect.width ?? window?.frame.width ?? 0
+        }
+
+        guard totalWidth > 0 else {
+            // Window geometry may not be finalized yet during early launch.
+            DispatchQueue.main.async { [weak self] in
+                self?.applyInitialSplitPositions()
+            }
+            return
+        }
+
+        let sidebarWidth = DesignSystem.Layout.sidebarMinWidth
         let inspectorWidth = DesignSystem.Layout.inspectorMinWidth
-        let rightDivider = max(DesignSystem.Layout.sidebarMinWidth + 400, totalWidth - inspectorWidth)
+        let minimumContentWidth: CGFloat = 400
+
+        splitView.setPosition(sidebarWidth, ofDividerAt: 0)
+        let rightDivider = max(sidebarWidth + minimumContentWidth, totalWidth - inspectorWidth)
         splitView.setPosition(rightDivider, ofDividerAt: 1)
     }
     
@@ -305,6 +385,7 @@ extension MainWindowController: NSToolbarDelegate {
             .flexibleSpace,
             .init("navigation"),
             .init("viewMode"),
+            .init("iconSizeSlider"),
             .init("flattened"),
             .flexibleSpace,
             .init("search"),
@@ -325,6 +406,9 @@ extension MainWindowController: NSToolbarDelegate {
             
         case "viewMode":
             return createViewModeItem()
+            
+        case "iconSizeSlider":
+            return createIconSizeSliderItem()
             
         case "flattened":
             return createFlattenedItem()
@@ -378,6 +462,21 @@ extension MainWindowController: NSToolbarDelegate {
         
         self.viewModeControl = segmented
         item.view = segmented
+        return item
+    }
+    
+    private func createIconSizeSliderItem() -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: .init("iconSizeSlider"))
+        
+        let slider = NSSlider(value: Double(SettingsManager.shared.gridIconSize), minValue: 64, maxValue: 256, target: self, action: #selector(iconSizeSliderChanged(_:)))
+        // Stability mode: avoid high-frequency relayout churn while dragging.
+        slider.isContinuous = false
+        slider.widthAnchor.constraint(equalToConstant: 100).isActive = true
+        slider.controlSize = .small
+        
+        item.view = slider
+        item.label = "Icon Size"
+        item.toolTip = "Adjust grid icon size"
         return item
     }
     
@@ -448,6 +547,31 @@ extension MainWindowController: NSToolbarDelegate {
             setFlattenedMode(button.state == .on)
         } else {
             setFlattenedMode(!flattenedMode)
+        }
+    }
+    
+    @objc func iconSizeSliderChanged(_ sender: NSSlider) {
+        SettingsManager.shared.gridIconSize = CGFloat(sender.doubleValue)
+        guard let controller = paneContainer.activeFileListController(),
+              controller.currentDisplayMode() == .grid else { return }
+        controller.triggerLayoutRefresh()
+    }
+    
+    @objc func openTerminalHere(_ sender: Any?) {
+        guard let controller = paneContainer.activeFileListController() else { return }
+        let directory = controller.currentDirectory
+        
+        // Use AppleScript to open Terminal at location
+        let script = """
+        tell application "Terminal"
+            activate
+            do script "cd '\(directory.path.replacingOccurrences(of: "'", with: "'\\''"))'"
+        end tell
+        """
+        
+        if let appleScript = NSAppleScript(source: script) {
+            var error: NSDictionary?
+            appleScript.executeAndReturnError(&error)
         }
     }
 
@@ -561,7 +685,41 @@ extension MainWindowController: NSToolbarDelegate {
         if getInfoController == nil {
             getInfoController = GetInfoWindowController()
         }
-        getInfoController?.show(for: selection.url, relativeTo: window)
+        getInfoController?.show(for: [selection.url], relativeTo: window)
+    }
+    
+    @objc func undoFileOperation(_ sender: Any?) {
+        Task {
+            let success = await FileOperationHistory.shared.undo()
+            if success {
+                paneContainer.activeFileListController()?.reloadCurrentDirectory()
+            }
+        }
+    }
+    
+    @objc func redoFileOperation(_ sender: Any?) {
+        Task {
+            let success = await FileOperationHistory.shared.redo()
+            if success {
+                paneContainer.activeFileListController()?.reloadCurrentDirectory()
+            }
+        }
+    }
+    
+    @objc func moveSelectionToTrash(_ sender: Any?) {
+        guard let controller = paneContainer.activeFileListController() else { return }
+        let selections = controller.currentSelections()
+        guard !selections.isEmpty else { return }
+        
+        Task {
+            let urls = selections.map { $0.url }
+            if let trashedURLs = await TrashManager.shared.moveToTrash(urls) {
+                for (original, trashed) in zip(urls, trashedURLs) {
+                    FileOperationHistory.shared.record(.trash(original: original, trashedURL: trashed))
+                }
+                controller.reloadCurrentDirectory()
+            }
+        }
     }
     
     private static func buildSearchMenu() -> NSMenu {
@@ -603,7 +761,7 @@ extension MainWindowController: ModernSidebarDelegate {
 }
 
 // MARK: - FileList Delegate
-extension MainWindowController: FileListControllerDelegate {
+extension MainWindowController {
     func fileListController(_ controller: FileListController, didTriggerPreview file: FileMetadata) {
         // Toggle Quick Look panel for spacebar preview
         quickLookItems = [file.url]
@@ -653,7 +811,7 @@ extension MainWindowController: FileListControllerDelegate {
         if getInfoController == nil {
             getInfoController = GetInfoWindowController()
         }
-        getInfoController?.show(for: file.url, relativeTo: window)
+        getInfoController?.show(for: [file.url], relativeTo: window)
     }
 }
 

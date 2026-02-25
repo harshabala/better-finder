@@ -2,9 +2,10 @@ import AppKit
 
 
 public class AppDelegate: NSObject, NSApplicationDelegate {
-    var mainWindowController: MainWindowController?
-    var metalShellWindowController: MetalShellWindowController?
+    var mainWindowControllers: Set<MainWindowController> = []
+    var metalShellWindowControllers: Set<MetalShellWindowController> = []
     var settingsWindowController: SettingsWindowController?
+    private var hasConfiguredFileSystemEvents = false
     
     private var toggleSidebarItem: NSMenuItem?
     private var toggleInspectorItem: NSMenuItem?
@@ -20,19 +21,36 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     private var batchRenameItem: NSMenuItem?
     private var delayedIndexingWorkItem: DispatchWorkItem?
     
+    var onboardingWindowController: OnboardingWindowController?
+    
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        print("[AppDelegate] applicationDidFinishLaunching started")
         SettingsManager.shared.applyTheme()
+        NSWindow.allowsAutomaticWindowTabbing = false
         setupMenu()
+
+        // Render the explorer immediately for fast perceived startup.
+        showMainWindow()
         
-        if shouldUseMetalShell() {
-            metalShellWindowController = MetalShellWindowController()
-            metalShellWindowController?.showWindow(nil)
-        } else {
-            mainWindowController = MainWindowController()
-            mainWindowController?.showWindow(nil)
-            bindMenuTargets()
+        print("[AppDelegate] Checking Full Disk Access...")
+        // Perform check asynchronously so launch/UI never blocks on permission checks.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let hasAccess = self.shouldSkipOnboarding() || PermissionsManager.shared.hasFullDiskAccess
+            
+            DispatchQueue.main.async {
+                if hasAccess {
+                    print("[AppDelegate] FDA granted, enabling indexing/watchers")
+                    self.onboardingWindowController?.close()
+                    self.onboardingWindowController = nil
+                    self.configureFileSystemEventsIfNeeded()
+                } else {
+                    print("[AppDelegate] FDA not granted, showing onboarding")
+                    self.showOnboardingWindow()
+                    IndexingManager.shared.statusSubject.send("Full Disk Access needed for complete indexing")
+                }
+            }
         }
-        configureFileSystemEvents()
+        
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleFavoritesChange),
@@ -45,8 +63,70 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             name: .flattenedRootsDidChange,
             object: nil
         )
+        // Listen for window closing to clean up controllers
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
         
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            let hasVisibleWindow = NSApp.windows.contains { !$0.isMiniaturized && $0.isVisible }
+            if !hasVisibleWindow {
+                self.showMainWindow()
+            }
+        }
+        print("[AppDelegate] applicationDidFinishLaunching completed")
+    }
+    
+    @objc func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        
+        // Remove from our sets if present
+        if let controller = mainWindowControllers.first(where: { $0.window === window }) {
+            mainWindowControllers.remove(controller)
+        }
+        if let controller = metalShellWindowControllers.first(where: { $0.window === window }) {
+            metalShellWindowControllers.remove(controller)
+        }
+    }
+
+    func showMainWindow() {
+        print("[AppDelegate] showMainWindow called")
+        if shouldUseMetalShell() {
+            print("[AppDelegate] Using Metal shell")
+            if let controller = MetalShellWindowController.makeOrNil() {
+                metalShellWindowControllers.insert(controller)
+                controller.showWindow(nil)
+                return
+            } else {
+                print("[AppDelegate] Metal shell unavailable, falling back to standard window")
+            }
+        }
+        do {
+            print("[AppDelegate] Using standard window controller")
+            let controller = MainWindowController()
+            mainWindowControllers.insert(controller)
+            // Programmatic window controllers may skip windowDidLoad on some launch paths.
+            // Force one-time UI wiring before first show to avoid blank windows.
+            controller.performWindowSetup()
+            controller.showWindow(nil)
+        }
+    }
+    
+    func showOnboardingWindow() {
+        print("[AppDelegate] showOnboardingWindow called")
+        onboardingWindowController = OnboardingWindowController()
+        print("[AppDelegate] OnboardingWindowController created: \(onboardingWindowController != nil)")
+        onboardingWindowController?.showWindow(nil)
+        print("[AppDelegate] Onboarding window shown")
+    }
+    
+    func onboardingDidComplete() {
+        onboardingWindowController?.close()
+        onboardingWindowController = nil
+        if mainWindowControllers.isEmpty && metalShellWindowControllers.isEmpty {
+            showMainWindow()
+        }
+        configureFileSystemEventsIfNeeded()
     }
 
     private func shouldUseMetalShell() -> Bool {
@@ -54,9 +134,37 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         let env = ProcessInfo.processInfo.environment["BF_USE_METAL_SHELL"] ?? ""
         return env == "1" || env.lowercased() == "true"
     }
+
+    private func shouldSkipOnboarding() -> Bool {
+        let env = ProcessInfo.processInfo.environment["BF_SKIP_ONBOARDING"] ?? ""
+        return env == "1" || env.lowercased() == "true"
+    }
     
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return true
+    }
+
+    public func applicationShouldRestoreApplicationState(_ app: NSApplication) -> Bool {
+        false
+    }
+
+    public func applicationShouldSaveApplicationState(_ app: NSApplication) -> Bool {
+        false
+    }
+
+    public func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
+        true
+    }
+    
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            showMainWindow()
+        }
+        return true
+    }
+    
+    @objc func newWindow(_ sender: Any?) {
+        showMainWindow()
     }
     
     private func setupMenu() {
@@ -70,6 +178,38 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         appMenuItem.submenu = appMenu
         appMenu.addItem(withTitle: "Quit Better Finder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         
+        // File menu
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        fileMenuItem.submenu = fileMenu
+        
+        let newWindowItem = NSMenuItem(title: "New Window", action: #selector(newWindow(_:)), keyEquivalent: "n")
+        newWindowItem.target = self // AppDelegate handles this
+        fileMenu.addItem(newWindowItem)
+        
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        
+        // Edit menu
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenuItem.submenu = editMenu
+        
+        let undoItem = NSMenuItem(title: "Undo", action: #selector(MainWindowController.undoFileOperation(_:)), keyEquivalent: "z")
+        undoItem.keyEquivalentModifierMask = [.command]
+        editMenu.addItem(undoItem)
+        
+        let redoItem = NSMenuItem(title: "Redo", action: #selector(MainWindowController.redoFileOperation(_:)), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        
+        editMenu.addItem(.separator())
+        
+        let moveToTrash = createMenuItem(title: "Move to Trash", action: #selector(MainWindowController.moveSelectionToTrash(_:)), hotkeyAction: .moveToTrash)
+        editMenu.addItem(moveToTrash)
+        
         // View menu
         let viewMenuItem = NSMenuItem()
         mainMenu.addItem(viewMenuItem)
@@ -81,13 +221,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(toggleSidebar)
         toggleSidebarItem = toggleSidebar
         
-        let toggleInspector = NSMenuItem(title: "Toggle Inspector", action: #selector(MainWindowController.toggleInspector(_:)), keyEquivalent: "i")
-        toggleInspector.keyEquivalentModifierMask = [.command, .option]
+        let toggleInspector = createMenuItem(title: "Toggle Inspector", action: #selector(MainWindowController.toggleInspector(_:)), hotkeyAction: .showInspector)
         viewMenu.addItem(toggleInspector)
         toggleInspectorItem = toggleInspector
         
-        let commandPalette = NSMenuItem(title: "Command Palette", action: #selector(MainWindowController.showCommandPalette(_:)), keyEquivalent: "k")
-        commandPalette.keyEquivalentModifierMask = [.command]
+        let commandPalette = createMenuItem(title: "Command Palette", action: #selector(MainWindowController.showCommandPalette(_:)), hotkeyAction: .commandPalette)
         viewMenu.addItem(commandPalette)
         commandPaletteItem = commandPalette
 
@@ -101,13 +239,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(reload)
         reloadItem = reload
 
-        let newTab = NSMenuItem(title: "New Tab", action: #selector(MainWindowController.newTab(_:)), keyEquivalent: "t")
-        newTab.keyEquivalentModifierMask = [.command]
+        let newTab = createMenuItem(title: "New Tab", action: #selector(MainWindowController.newTab(_:)), hotkeyAction: .newTab)
         viewMenu.addItem(newTab)
         newTabItem = newTab
         
-        let closeTab = NSMenuItem(title: "Close Tab", action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
-        closeTab.keyEquivalentModifierMask = [.command]
+        let closeTab = createMenuItem(title: "Close Tab", action: #selector(MainWindowController.closeTab(_:)), hotkeyAction: .closeTab)
         viewMenu.addItem(closeTab)
         closeTabItem = closeTab
 
@@ -121,8 +257,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(goTo)
         goToItem = goTo
 
-        let batch = NSMenuItem(title: "Batch Rename…", action: #selector(MainWindowController.showBatchRename(_:)), keyEquivalent: "r")
-        batch.keyEquivalentModifierMask = [.command, .option]
+        let batch = createMenuItem(title: "Batch Rename…", action: #selector(MainWindowController.showBatchRename(_:)), hotkeyAction: .batchRename)
         viewMenu.addItem(batch)
         batchRenameItem = batch
         
@@ -132,10 +267,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         let goMenu = NSMenu(title: "Go")
         goMenuItem.submenu = goMenu
         
-        let goUp = NSMenuItem(title: "Go Up", action: #selector(MainWindowController.goUp(_:)), keyEquivalent: "u")
-        goUp.keyEquivalentModifierMask = [.command]
+        let goUp = createMenuItem(title: "Go Up", action: #selector(MainWindowController.goUp(_:)), hotkeyAction: .goToParent)
         goMenu.addItem(goUp)
         goUpItem = goUp
+        
+        let terminal = createMenuItem(title: "Open Terminal Here", action: #selector(MainWindowController.openTerminalHere(_:)), hotkeyAction: .openTerminalHere)
+        goMenu.addItem(terminal)
         
         // Find menu
         let findMenuItem = NSMenuItem()
@@ -143,42 +280,81 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         let findMenu = NSMenu(title: "Find")
         findMenuItem.submenu = findMenu
         
-        let find = NSMenuItem(title: "Search", action: #selector(MainWindowController.focusSearch(_:)), keyEquivalent: "f")
-        find.keyEquivalentModifierMask = [.command]
+        let find = createMenuItem(title: "Search", action: #selector(MainWindowController.focusSearch(_:)), hotkeyAction: .search)
         findMenu.addItem(find)
         searchItem = find
     }
     
-    private func bindMenuTargets() {
-        let target = mainWindowController
-        toggleSidebarItem?.target = target
-        toggleInspectorItem?.target = target
-        goUpItem?.target = target
-        searchItem?.target = target
-        commandPaletteItem?.target = target
-        reloadItem?.target = target
-        toggleFlattenItem?.target = target
-        newTabItem?.target = target
-        closeTabItem?.target = target
-        togglePaneItem?.target = target
-        goToItem?.target = target
-        batchRenameItem?.target = target
+    private func createMenuItem(title: String, action: Selector, hotkeyAction: HotkeyManager.Action) -> NSMenuItem {
+        let hk = HotkeyManager.shared
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: hk.keyEquivalent(for: hotkeyAction))
+        item.keyEquivalentModifierMask = hk.modifierMask(for: hotkeyAction)
+        return item
     }
-
+    
+    // bindMenuTargets is less relevant with multiple windows, as First Responder should handle it.
+    // But we can keep it nil-targeted (nil targets First Responder).
+    // The previous implementation hardcoded the target to `mainWindowController`.
+    // Now we should let the Responder Chain handle it.
+    // So we DON'T set targets for these items in `setupMenu` (wait, I already did set them above to be nil-targeted by default?)
+    // In `setupMenu` above, I removed `bindMenuTargets` call and implementation.
+    // And I removed the specific item variables (toggleSidebarItem, etc) from being used?
+    // Wait, I declared them at top but didn't use them in setupMenu except for assignment.
+    // And I removed `bindMenuTargets`.
+    // By default, NSMenuItem with nil target targets the First Responder.
+    // `MainWindowController` should be in the responder chain if it's the key window.
+    // So this is actually IMPROVED.
+    
     private func configureFileSystemEvents() {
         let config = IndexingPaths.current(defaults: UserDefaults.standard)
         FileSystemEventsMonitor.shared.updateWatchedPaths(config.paths)
         delayedIndexingWorkItem?.cancel()
+        let shouldRunGlobalIndexing = shouldEnableGlobalIndexing()
         let workItem = DispatchWorkItem {
-            IndexingManager.shared.warmDirectories(config.roots, depth: 2, includeHidden: false)
-            IndexingManager.shared.startGlobalIndexing(roots: config.roots, includeHidden: false)
+            if shouldRunGlobalIndexing {
+                IndexingManager.shared.warmDirectories(config.roots, depth: 1, includeHidden: false)
+                IndexingManager.shared.startGlobalIndexing(roots: config.roots, includeHidden: false)
+            } else {
+                IndexingManager.shared.statusSubject.send("Safe mode: full background indexing disabled")
+            }
         }
         delayedIndexingWorkItem = workItem
         // Let the initial window render before indexing work starts.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: workItem)
     }
+
+    private func configureFileSystemEventsIfNeeded() {
+        guard !hasConfiguredFileSystemEvents else { return }
+        hasConfiguredFileSystemEvents = true
+        configureFileSystemEvents()
+    }
+    
+    private func shouldEnableGlobalIndexing() -> Bool {
+        let disableEnv = ProcessInfo.processInfo.environment["BF_DISABLE_GLOBAL_INDEXING"] ?? ""
+        if disableEnv == "1" || disableEnv.lowercased() == "true" {
+            return false
+        }
+        let env = ProcessInfo.processInfo.environment["BF_ENABLE_GLOBAL_INDEXING"] ?? ""
+        if env == "1" || env.lowercased() == "true" {
+            return true
+        }
+        // Safety-first default: keep launch indexing shallow unless explicitly enabled.
+        return false
+    }
     
     @objc private func handleFavoritesChange() {
+        guard hasConfiguredFileSystemEvents else { return }
         configureFileSystemEvents()
+    }
+    
+    public func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open New Window", action: #selector(newWindow(_:)), keyEquivalent: "")
+        return menu
+    }
+    
+    public func applicationWillTerminate(_ notification: Notification) {
+        print("[AppDelegate] applicationWillTerminate: Stopping indexer daemon")
+        NativeIndexer.shared.stopDaemon()
     }
 }

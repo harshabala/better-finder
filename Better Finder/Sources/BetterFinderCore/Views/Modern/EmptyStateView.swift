@@ -53,4 +53,12 @@ class EmptyStateView: NSView {
             subtitleLabel.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
     }
+
+    func configure(title: String, subtitle: String, iconSystemName: String = "folder") {
+        titleLabel.stringValue = title
+        subtitleLabel.stringValue = subtitle
+        iconView.image = NSImage(systemSymbolName: iconSystemName, accessibilityDescription: nil)
+        let config = NSImage.SymbolConfiguration(pointSize: 48, weight: .light)
+        iconView.image = iconView.image?.withSymbolConfiguration(config)
+    }
 }

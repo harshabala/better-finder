@@ -305,10 +305,15 @@ typedef unsigned int swift_uint4  __attribute__((__ext_vector_type__(4)));
 
 @class NSNotification;
 @class NSApplication;
+@class NSMenu;
 SWIFT_CLASS("_TtC16BetterFinderCore11AppDelegate")
 @interface AppDelegate : NSObject <NSApplicationDelegate>
 - (void)applicationDidFinishLaunching:(NSNotification * _Nonnull)notification;
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication * _Nonnull)sender SWIFT_WARN_UNUSED_RESULT;
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication * _Nonnull)app SWIFT_WARN_UNUSED_RESULT;
+- (BOOL)applicationShouldHandleReopen:(NSApplication * _Nonnull)sender hasVisibleWindows:(BOOL)flag SWIFT_WARN_UNUSED_RESULT;
+- (NSMenu * _Nullable)applicationDockMenu:(NSApplication * _Nonnull)sender SWIFT_WARN_UNUSED_RESULT;
+- (void)applicationWillTerminate:(NSNotification * _Nonnull)notification;
 - (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
 @end
 

@@ -15,6 +15,14 @@ final class PaneController: NSViewController {
     var onActivate: (() -> Void)?
     
     private let borderView = NSView()
+
+    var debugTabViewType: NSTabView.TabType {
+        tabController.tabView.tabViewType
+    }
+
+    var debugTabCount: Int {
+        tabController.tabViewItems.count
+    }
     
     init(position: Position, initialDirectory: URL, delegate: FileListControllerDelegate?) {
         self.position = position
@@ -58,9 +66,11 @@ final class PaneController: NSViewController {
     }
     
     private func setupTabs(initialDirectory: URL) {
-        tabController.tabStyle = .toolbar
-        tabController.canPropagateSelectedChildViewControllerTitle = true
+        // Stability mode: prefer classic tab rendering and hide tabs when a single tab is open.
+        tabController.tabStyle = .unspecified
+        tabController.canPropagateSelectedChildViewControllerTitle = false
         tabController.tabView.drawsBackground = false
+        updateTabPresentation()
         openDirectory(initialDirectory, inNewTab: true)
     }
     
@@ -122,6 +132,7 @@ final class PaneController: NSViewController {
             tab.label = tabLabel(for: url)
             tabController.addTabViewItem(tab)
             tabController.selectedTabViewItemIndex = tabController.tabViewItems.count - 1
+            updateTabPresentation()
         } else {
             activeFileListController()?.loadDirectory(url)
             updateActiveTabLabel(for: url)
@@ -139,6 +150,7 @@ final class PaneController: NSViewController {
         let index = tabController.selectedTabViewItemIndex
         guard tabController.tabViewItems.indices.contains(index) else { return }
         tabController.removeTabViewItem(tabController.tabViewItems[index])
+        updateTabPresentation()
     }
     
     func updateActiveTabLabel(for url: URL) {
@@ -150,5 +162,10 @@ final class PaneController: NSViewController {
     private func tabLabel(for url: URL) -> String {
         let name = url.lastPathComponent
         return name.isEmpty ? url.path : name
+    }
+
+    private func updateTabPresentation() {
+        let tabCount = tabController.tabViewItems.count
+        tabController.tabView.tabViewType = tabCount <= 1 ? .noTabsNoBorder : .topTabsBezelBorder
     }
 }

@@ -27,6 +27,7 @@ final class PaneContainerController: NSViewController {
     private var orientation: Orientation = .vertical
     private var flattenedMode: Bool = false
     private var displayMode: FileListDisplayMode = .list
+    private var hasRegisteredSplitResizeObserver = false
     
     init(initialDirectory: URL, delegate: FileListControllerDelegate?) {
         self.leadingPane = PaneController(position: .leading, initialDirectory: initialDirectory, delegate: delegate)
@@ -57,10 +58,14 @@ final class PaneContainerController: NSViewController {
         wirePaneFocus()
     }
     
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        registerSplitResizeObserverIfNeeded()
+    }
+    
     private func configureSplit() {
         splitController.splitView.isVertical = (orientation == .vertical)
         splitController.splitView.dividerStyle = .thin
-        splitController.splitView.delegate = self
         
         let leadingItem = NSSplitViewItem(viewController: leadingPane)
         leadingItem.minimumThickness = 360
@@ -225,10 +230,27 @@ final class PaneContainerController: NSViewController {
             defaults.set(pos / total, forKey: "PaneSplitRatio")
         }
     }
-}
 
-extension PaneContainerController: NSSplitViewDelegate {
-    func splitViewDidResizeSubviews(_ notification: Notification) {
+    private func registerSplitResizeObserverIfNeeded() {
+        guard !hasRegisteredSplitResizeObserver else { return }
+        hasRegisteredSplitResizeObserver = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSplitResize),
+            name: NSSplitView.didResizeSubviewsNotification,
+            object: splitController.splitView
+        )
+    }
+
+    @objc private func handleSplitResize(_ notification: Notification) {
         saveLayout()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(
+            self,
+            name: NSSplitView.didResizeSubviewsNotification,
+            object: splitController.splitView
+        )
     }
 }

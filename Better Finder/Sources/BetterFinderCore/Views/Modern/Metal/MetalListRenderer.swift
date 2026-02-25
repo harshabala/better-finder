@@ -33,7 +33,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
 
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
-    private let pipelineState: MTLRenderPipelineState
+    private let pipelineState: MTLRenderPipelineState?
     private let samplerState: MTLSamplerState
     private let whiteTexture: MTLTexture
 
@@ -54,14 +54,17 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
     private var vertices: [Vertex] = []
     private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
     private var accumulator: CFTimeInterval = 0
-    private var hoverAlphas: [Int: Float] = [:]
-    private var selectionAlphas: [Int: Float] = [:]
+    private var hoverSprings: [Int: Spring] = [:]
+    private var selectionSprings: [Int: Spring] = [:]
     private var pulseStartTimes: [Int: CFTimeInterval] = [:]
     private var breadcrumbAlpha: Float = 0
     private var lastBreadcrumb: String?
     private var frameDelta: CFTimeInterval = 1.0 / 60.0
     private var lastPrefetchAnchor: Int = -1
     private var lastPrefetchTime: CFTimeInterval = 0
+    private var directoryEntryStartTime: CFTimeInterval = 0
+    private var isEnteringDirectory: Bool = false
+
 
     private struct BatchCounts {
         var background: Int = 0
@@ -110,11 +113,28 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         pulseStartTimes[row] = CACurrentMediaTime()
     }
 
+    func resetThumbnailCache() {
+        requestedThumbnails.removeAll()
+        thumbnailInfos.removeAll()
+        thumbnailAtlas.reset()
+        directoryEntryStartTime = CACurrentMediaTime()
+        isEnteringDirectory = true
+    }
+
+
+
     init(device: MTLDevice) {
         self.device = device
         self.commandQueue = device.makeCommandQueue()!
-        self.pipelineState = MetalListRenderer.makePipeline(device: device)
-        self.samplerState = MetalListRenderer.makeSampler(device: device)
+        self.pipelineState = Self.makePipeline(device: device)
+        if self.pipelineState == nil {
+            let msg = "MetalListRenderer: Warning - Pipeline state is nil. Rendering will be disabled. Shaders missing from bundle?"
+            DebugLogger.shared.log(msg)
+            print(msg)
+        } else {
+             DebugLogger.shared.log("MetalListRenderer: Pipeline created successfully")
+        }
+        self.samplerState = Self.makeSampler(device: device)
 
         let whiteDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false)
         whiteDesc.usage = [.shaderRead]
@@ -188,6 +208,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
     }
 
     func encodePrepared(in encoder: MTLRenderCommandEncoder) {
+        guard let pipelineState = pipelineState else { return }
         encoder.setRenderPipelineState(pipelineState)
         encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
         encoder.setVertexBuffer(uniformBuffer, offset: 0, index: 1)
@@ -352,37 +373,61 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
 
             for row in startRow...endRow {
                 let file = files[row]
-                let y = CGFloat(row) * rowHeight - scrollOffset
+                var y = CGFloat(row) * rowHeight - scrollOffset
                 let rowRect = CGRect(x: 0, y: y, width: visibleWidth, height: rowHeight)
                 let rowClip = rowRect
+                
+                // Entry animation
+                var entryAlpha: Float = 1.0
+                if isEnteringDirectory {
+                    let elapsed = CACurrentMediaTime() - directoryEntryStartTime
+                    let stagger: Double = 0.03
+                    let delay = Double(row - visibleStartRow) * stagger
+                    let duration: Double = 0.4
+                    
+                    let progress = max(0, min(1.0, (elapsed - delay) / duration))
+                    if progress < 1.0 {
+                        let eased = Float(1.0 - pow(1.0 - progress, 3.0)) // cubic ease out
+                        entryAlpha = eased
+                        y += CGFloat((1.0 - eased) * 15.0) // Slide up from 15px down
+                    } else if row == endRow && elapsed > (Double(endRow - visibleStartRow) * stagger + duration) {
+                        // All visible items finished
+                        // isEnteringDirectory = false // We'll clear it when everything's done
+                    }
+                }
+
                 let hoverAlpha = hoverAlpha(for: row)
                 let selectionAlpha = selectionAlpha(for: row)
                 let pulseAlpha = pulse(for: row)
+                
+                let renderColor: (SIMD4<Float>) -> SIMD4<Float> = { color in
+                    return SIMD4<Float>(color.x, color.y, color.z, color.w * entryAlpha)
+                }
 
                 if selectionAlpha > 0.01 {
-                    let animatedSelection = SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, selectionColor.w * selectionAlpha)
-                    appendRoundedRect(rowRect.insetBy(dx: 6, dy: 2), radius: 6, color: animatedSelection, clipRect: rowClip, to: &backgroundVertices)
+                    let animatedSelection = renderColor(SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, selectionColor.w * selectionAlpha))
+                    appendRoundedRect(CGRect(x: 6, y: y + 2, width: visibleWidth - 12, height: rowHeight - 4), radius: 6, color: animatedSelection, clipRect: rowClip, to: &backgroundVertices)
                 } else if hoverIndex == row {
-                    let animatedHover = SIMD4<Float>(hoverColor.x, hoverColor.y, hoverColor.z, hoverColor.w * hoverAlpha)
-                    appendRoundedRect(rowRect.insetBy(dx: 6, dy: 2), radius: 6, color: animatedHover, clipRect: rowClip, to: &backgroundVertices)
+                    let animatedHover = renderColor(SIMD4<Float>(hoverColor.x, hoverColor.y, hoverColor.z, hoverColor.w * hoverAlpha))
+                    appendRoundedRect(CGRect(x: 6, y: y + 2, width: visibleWidth - 12, height: rowHeight - 4), radius: 6, color: animatedHover, clipRect: rowClip, to: &backgroundVertices)
                 }
 
                 let iconHighlightAlpha = max(selectionAlpha * 0.5, hoverAlpha * 0.35)
                 if iconHighlightAlpha > 0.01 {
-                    let iconHighlightColor = SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, iconHighlightAlpha)
+                    let iconHighlightColor = renderColor(SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, iconHighlightAlpha))
                     let highlightRect = metrics.iconFrame.insetBy(dx: -4, dy: -3).offsetBy(dx: 0, dy: y)
                     appendRoundedRect(highlightRect, radius: 6, color: iconHighlightColor, clipRect: rowClip, to: &backgroundVertices)
                 }
 
                 if pulseAlpha > 0.01 {
-                    let pulseColor = SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, 0.35 * pulseAlpha)
+                    let pulseColor = renderColor(SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, 0.35 * pulseAlpha))
                     let pulseRect = rowRect.insetBy(dx: 4, dy: 1).insetBy(dx: -2 * CGFloat(pulseAlpha), dy: -1 * CGFloat(pulseAlpha))
                     appendRoundedRect(pulseRect, radius: 8, color: pulseColor, clipRect: rowClip, to: &backgroundVertices)
                 }
 
                 let iconRect = metrics.iconFrame.offsetBy(dx: 0, dy: y)
                 if let thumbInfo = thumbnailInfo(for: file, size: thumbnailSize) {
-                    appendQuad(rect: iconRect, texRect: thumbInfo.texRect, color: SIMD4<Float>(1, 1, 1, 1), clipRect: rowClip, to: &thumbnailVertices)
+                    appendQuad(rect: iconRect, texRect: thumbInfo.texRect, color: SIMD4<Float>(1, 1, 1, entryAlpha), clipRect: rowClip, to: &thumbnailVertices)
                 } else {
                     let iconStyle: IconSystem.IconStyle = file.isDirectory ? .colored : .monotone
                     var icon = IconSystem.icon(for: file, style: iconStyle)
@@ -394,21 +439,21 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
 
                     let iconKey = iconCacheKey(for: file, style: iconStyle)
                     let iconInfo = iconAtlas.iconInfo(for: iconKey, image: icon, size: metrics.iconFrame.size)
-                    appendQuad(rect: iconRect, texRect: iconInfo.texRect, color: SIMD4<Float>(1, 1, 1, 1), clipRect: rowClip, to: &iconVertices)
+                    appendQuad(rect: iconRect, texRect: iconInfo.texRect, color: SIMD4<Float>(1, 1, 1, entryAlpha), clipRect: rowClip, to: &iconVertices)
                 }
 
                 let nameRect = metrics.nameFrame.offsetBy(dx: 0, dy: y)
                 let nameClip = CGRect(x: nameRect.minX, y: rowRect.minY, width: nameRect.width, height: rowRect.height)
-                _ = appendText(file.name, in: nameRect, clipRect: nameClip, color: textPrimary, atlas: nameAtlas, to: &textVertices)
+                _ = appendText(file.name, in: nameRect, clipRect: nameClip, color: renderColor(textPrimary), atlas: nameAtlas, to: &textVertices)
 
                 let dateRect = metrics.dateFrame.offsetBy(dx: 0, dy: y)
                 let dateClip = CGRect(x: dateRect.minX, y: rowRect.minY, width: dateRect.width, height: rowRect.height)
-                _ = appendText(file.relativeDateString, in: dateRect, clipRect: dateClip, color: textTertiary, atlas: secondaryAtlas, to: &secondaryVertices)
+                _ = appendText(file.relativeDateString, in: dateRect, clipRect: dateClip, color: renderColor(textTertiary), atlas: secondaryAtlas, to: &secondaryVertices)
 
                 let sizeRect = metrics.sizeFrame.offsetBy(dx: 0, dy: y)
                 let sizeText = file.isDirectory ? "--" : file.humanSize
                 let sizeClip = CGRect(x: sizeRect.minX, y: rowRect.minY, width: sizeRect.width, height: rowRect.height)
-                _ = appendText(sizeText, in: sizeRect, clipRect: sizeClip, color: textSecondary, atlas: secondaryAtlas, to: &secondaryVertices)
+                _ = appendText(sizeText, in: sizeRect, clipRect: sizeClip, color: renderColor(textSecondary), atlas: secondaryAtlas, to: &secondaryVertices)
 
                 if isFlattened {
                     let pathRect = metrics.pathFrame.offsetBy(dx: 0, dy: y)
@@ -421,27 +466,22 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
                     }
                     let pathText = relative.isEmpty ? "—" : relative
                     let pathClip = CGRect(x: pathRect.minX, y: rowRect.minY, width: pathRect.width, height: rowRect.height)
-                    _ = appendText(pathText, in: pathRect, clipRect: pathClip, color: textTertiary, atlas: secondaryAtlas, to: &secondaryVertices)
-                }
-
-                if selectionAlpha > 0.01 {
-                    let underlineColor = SIMD4<Float>(selectionColor.x, selectionColor.y, selectionColor.z, 0.7 * selectionAlpha)
-                    let underlineRect = CGRect(x: metrics.iconFrame.minX, y: rowRect.maxY - 2, width: rowRect.width - metrics.iconFrame.minX - 10, height: 2)
-                    appendQuad(rect: underlineRect, texRect: CGRect(x: 0, y: 0, width: 1, height: 1), color: underlineColor, clipRect: rowClip, to: &backgroundVertices)
+                    _ = appendText(pathText, in: pathRect, clipRect: pathClip, color: renderColor(textTertiary), atlas: secondaryAtlas, to: &secondaryVertices)
                 }
             }
+
             prefetchThumbnailsAround(visibleMin: visibleMinIndex, visibleMax: visibleMaxIndex, prefetchSize: thumbnailSize, aheadCount: 80)
         }
 
         // Drop hover entries for rows outside the viewport to keep map bounded.
-        if !hoverAlphas.isEmpty {
-            for key in hoverAlphas.keys where key < visibleMinIndex - 10 || key > visibleMaxIndex + 10 {
-                hoverAlphas.removeValue(forKey: key)
+        if !hoverSprings.isEmpty {
+            for key in hoverSprings.keys where key < visibleMinIndex - 10 || key > visibleMaxIndex + 10 {
+                hoverSprings.removeValue(forKey: key)
             }
         }
-        if !selectionAlphas.isEmpty {
-            for key in selectionAlphas.keys where key < visibleMinIndex - 10 || key > visibleMaxIndex + 10 {
-                selectionAlphas.removeValue(forKey: key)
+        if !selectionSprings.isEmpty {
+            for key in selectionSprings.keys where key < visibleMinIndex - 10 || key > visibleMaxIndex + 10 {
+                selectionSprings.removeValue(forKey: key)
             }
         }
 
@@ -578,22 +618,23 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
 
     private func hoverAlpha(for row: Int) -> Float {
         let target: Float = (hoverIndex == row) ? 1.0 : 0.0
-        let current = hoverAlphas[row] ?? 0.0
-        let speed: Float = 12.0
-        let dt = Float(min(frameDelta, 1.0 / 30.0))
-        let next = current + (target - current) * min(1.0, dt * speed)
-        hoverAlphas[row] = next
-        return next
+        var spring = hoverSprings[row] ?? Spring(value: 0, target: target, config: .snappy)
+        spring.target = target
+        spring.update(delta: Float(frameDelta))
+        hoverSprings[row] = spring
+        return spring.value
     }
 
     private func selectionAlpha(for row: Int) -> Float {
-        let target: Float = selectedIndices.contains(row) ? 1.0 : 0.0
-        let current = selectionAlphas[row] ?? 0.0
-        let speed: Float = 10.0
-        let dt = Float(min(frameDelta, 1.0 / 30.0))
-        let next = current + (target - current) * min(1.0, dt * speed)
-        selectionAlphas[row] = next
-        return next
+        let isSelected = selectedIndices.contains(row)
+        let target: Float = isSelected ? 1.0 : 0.0
+        
+        // Use a slightly gentler spring for selection to feel more "weighty"
+        var spring = selectionSprings[row] ?? Spring(value: target, target: target, config: .gentle)
+        spring.target = target
+        spring.update(delta: Float(frameDelta))
+        selectionSprings[row] = spring
+        return spring.value
     }
 
     private func pulse(for row: Int) -> Float {
@@ -608,100 +649,30 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         let eased = pow(1.0 - t, 2.0)
         return eased
     }
-
-    private func approach(current: Float, target: Float, speed: Float) -> Float {
-        let dt = Float(min(frameDelta, 1.0 / 30.0))
-        return current + (target - current) * min(1.0, dt * speed)
+    
+    // Missing helper functions
+    
+    private func iconCacheKey(for file: FileMetadata, style: IconSystem.IconStyle) -> String {
+        return "\(file.url.path)_\(style == .colored ? "c" : "m")"
     }
 
-    private func appendBreadcrumb(_ text: String, alpha: Float, viewportClip: CGRect, toBackground bg: inout [Vertex], toText textVertices: inout [Vertex]) {
-        guard alpha > 0.01 else { return }
-        let paddingX: CGFloat = 10
-        let maxWidth = viewportClip.width * 0.6
-        let textWidth = min(secondaryAtlas.measureWidth(text), maxWidth - paddingX * 2)
-        let pillWidth = textWidth + paddingX * 2
-        let pillHeight: CGFloat = 20
-        let x: CGFloat = 12
-        let y: CGFloat = viewportClip.height - pillHeight - 10
-        let pillRect = CGRect(x: x, y: y, width: pillWidth, height: pillHeight)
-        let pillColor = SIMD4<Float>(0, 0, 0, 0.25 * alpha)
-        appendRoundedRect(pillRect, radius: 8, color: pillColor, clipRect: viewportClip, to: &bg)
-
-        let textRect = CGRect(x: x + paddingX, y: y, width: pillWidth - paddingX * 2, height: pillHeight)
-        let textColor = SIMD4<Float>(1, 1, 1, 0.9 * alpha)
-        _ = appendText(text, in: textRect, clipRect: pillRect, color: textColor, atlas: secondaryAtlas, to: &textVertices)
-    }
-
-    private func appendScrollbar(viewport: CGRect, to vertices: inout [Vertex]) {
-        let trackWidth: CGFloat = 3
-        let padding: CGFloat = 6
-        let trackHeight = viewport.height - padding * 2
-        let trackX = viewport.width - trackWidth - 3
-        let trackRect = CGRect(x: trackX, y: padding, width: trackWidth, height: trackHeight)
-
-        let maxOffset = max(0, contentHeight - viewport.height)
-        let ratio = maxOffset > 0 ? scrollOffset / maxOffset : 0
-        let minThumb: CGFloat = 24
-        let thumbHeight = max(minThumb, trackHeight * (viewport.height / contentHeight))
-        let maxThumbY = max(0, trackHeight - thumbHeight)
-        let thumbY = trackRect.minY + maxThumbY * ratio
-        let thumbRect = CGRect(x: trackRect.minX, y: thumbY, width: trackRect.width, height: thumbHeight)
-
-        let trackColor = SIMD4<Float>(0, 0, 0, 0.06)
-        let thumbColor = SIMD4<Float>(0, 0, 0, 0.18)
-        appendRoundedRect(trackRect, radius: 2, color: trackColor, clipRect: viewport, to: &vertices)
-        appendRoundedRect(thumbRect, radius: 2, color: thumbColor, clipRect: viewport, to: &vertices)
-    }
-
-    private func appendMarqueeBorder(_ rect: CGRect, color: SIMD4<Float>, clipRect: CGRect, to vertices: inout [Vertex]) {
-        let thickness: CGFloat = 1.0
-        let top = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: thickness)
-        let bottom = CGRect(x: rect.minX, y: rect.maxY - thickness, width: rect.width, height: thickness)
-        let left = CGRect(x: rect.minX, y: rect.minY, width: thickness, height: rect.height)
-        let right = CGRect(x: rect.maxX - thickness, y: rect.minY, width: thickness, height: rect.height)
-        appendQuad(rect: top, texRect: CGRect(x: 0, y: 0, width: 1, height: 1), color: color, clipRect: clipRect, to: &vertices)
-        appendQuad(rect: bottom, texRect: CGRect(x: 0, y: 0, width: 1, height: 1), color: color, clipRect: clipRect, to: &vertices)
-        appendQuad(rect: left, texRect: CGRect(x: 0, y: 0, width: 1, height: 1), color: color, clipRect: clipRect, to: &vertices)
-        appendQuad(rect: right, texRect: CGRect(x: 0, y: 0, width: 1, height: 1), color: color, clipRect: clipRect, to: &vertices)
-    }
-
-    private func prefetchThumbnailsAround(visibleMin: Int, visibleMax: Int, prefetchSize: CGSize, aheadCount: Int) {
-        guard !files.isEmpty else { return }
-        let anchor = (visibleMin + visibleMax) / 2
-        let now = CACurrentMediaTime()
-        if abs(anchor - lastPrefetchAnchor) < 8 && (now - lastPrefetchTime) < 0.2 {
-            return
+    private func thumbnailInfo(for file: FileMetadata, size: CGSize) -> MetalThumbnailAtlas.ThumbnailInfo? {
+        let key = file.url.path
+        if let info = thumbnailInfos[key] {
+            return info
         }
-
-        let start = max(0, visibleMax + 1)
-        let end = min(files.count - 1, visibleMax + max(24, aheadCount))
-        guard end >= start else { return }
-
-        var urls: [URL] = []
-        urls.reserveCapacity(min(64, end - start + 1))
-        var idx = start
-        while idx <= end && urls.count < 64 {
-            let file = files[idx]
-            if !file.isDirectory && ThumbnailManager.shared.supportsThumbnail(for: file.url) {
-                urls.append(file.url)
+        
+        if !requestedThumbnails.contains(key) {
+            requestedThumbnails.insert(key)
+            // Request thumbnail generation...
+             ThumbnailManager.shared.requestThumbnail(for: file.url, size: size) { [weak self] image in
+                guard let self = self, let img = image else { return }
+                self.thumbnailQueue.async {
+                    self.pendingThumbnails.append((key, img, size))
+                }
             }
-            idx += 1
         }
-
-        if !urls.isEmpty {
-            ThumbnailManager.shared.prefetchThumbnails(for: urls, size: prefetchSize)
-        }
-        lastPrefetchAnchor = anchor
-        lastPrefetchTime = now
-    }
-
-    func resetThumbnailCache() {
-        thumbnailQueue.sync {
-            pendingThumbnails.removeAll()
-        }
-        requestedThumbnails.removeAll()
-        thumbnailInfos.removeAll()
-        thumbnailAtlas.reset()
+        return nil
     }
 
     private func processPendingThumbnails() {
@@ -710,153 +681,147 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
             items = pendingThumbnails
             pendingThumbnails.removeAll()
         }
-        guard !items.isEmpty else { return }
+        
         for (key, image, size) in items {
-            thumbnailInfos[key] = thumbnailAtlas.thumbnailInfo(for: key, image: image, size: size)
-        }
-    }
-
-    private func enqueueThumbnail(key: String, image: NSImage, size: CGSize) {
-        thumbnailQueue.async {
-            self.pendingThumbnails.append((key, image, size))
-        }
-    }
-
-    private func thumbnailInfo(for file: FileMetadata, size: CGSize) -> MetalThumbnailAtlas.ThumbnailInfo? {
-        guard ThumbnailManager.shared.supportsThumbnail(for: file.url) else { return nil }
-        let key = thumbnailKey(for: file, size: size)
-        if let info = thumbnailInfos[key] {
-            return info
-        }
-
-        if let cached = ThumbnailManager.shared.cachedThumbnail(for: file.url, size: size) {
-            let info = thumbnailAtlas.thumbnailInfo(for: key, image: cached, size: size)
-            thumbnailInfos[key] = info
-            return info
-        }
-
-        if !requestedThumbnails.contains(key) {
-            requestedThumbnails.insert(key)
-            ThumbnailManager.shared.requestThumbnail(for: file.url, size: size) { [weak self] image in
-                guard let self, let image else { return }
-                DispatchQueue.main.async {
-                    self.enqueueThumbnail(key: key, image: image, size: size)
-                }
+            if let info = Optional(thumbnailAtlas.thumbnailInfo(for: key, image: image, size: size)) {
+                thumbnailInfos[key] = info
             }
         }
-        return nil
     }
 
-    private func thumbnailKey(for file: FileMetadata, size: CGSize) -> String {
-        let mod = Int(file.modificationDate.timeIntervalSince1970)
-        return "\(file.url.path)|\(mod)|\(Int(size.width))"
-    }
-
-    private struct GridLayout {
-        let columns: Int
-        let itemSize: CGSize
-        let spacing: CGFloat
-        let inset: CGFloat
-    }
-
-    private func gridLayout(for width: CGFloat) -> GridLayout {
-        let inset: CGFloat = 16
-        let spacing: CGFloat = 16
-        let targetWidth: CGFloat = 150
-        let available = max(0, width - inset * 2)
-        let columns = max(1, Int((available + spacing) / (targetWidth + spacing)))
-        let actualWidth = (available - CGFloat(columns - 1) * spacing) / CGFloat(columns)
-        let itemHeight = actualWidth + 36
-        return GridLayout(columns: columns, itemSize: CGSize(width: actualWidth, height: itemHeight), spacing: spacing, inset: inset)
-    }
-
-    private func iconCacheKey(for file: FileMetadata, style: IconSystem.IconStyle) -> String {
-        let ext = file.url.pathExtension.lowercased()
-        let base = file.isDirectory ? "dir" : (ext.isEmpty ? "file" : ext)
-        return "\(style.rawValue)-\(base)"
-    }
-
-    private static func makePipeline(device: MTLDevice) -> MTLRenderPipelineState {
-        let library = try? device.makeLibrary(source: MetalListRenderer.shaderSource, options: nil)
-        let pipeline = MTLRenderPipelineDescriptor()
-        pipeline.vertexFunction = library?.makeFunction(name: "vertex_main")
-        pipeline.fragmentFunction = library?.makeFunction(name: "fragment_main")
-        pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
-        pipeline.colorAttachments[0].isBlendingEnabled = true
-        pipeline.colorAttachments[0].rgbBlendOperation = .add
-        pipeline.colorAttachments[0].alphaBlendOperation = .add
-        pipeline.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-        pipeline.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
-        pipeline.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        pipeline.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        return try! device.makeRenderPipelineState(descriptor: pipeline)
-    }
-
-    private static func makeSampler(device: MTLDevice) -> MTLSamplerState {
-        let descriptor = MTLSamplerDescriptor()
-        descriptor.minFilter = .linear
-        descriptor.magFilter = .linear
-        descriptor.sAddressMode = .clampToEdge
-        descriptor.tAddressMode = .clampToEdge
-        return device.makeSamplerState(descriptor: descriptor)!
-    }
-
-    private static let shaderSource = """
-    #include <metal_stdlib>
-    using namespace metal;
-
-    struct VertexIn {
-        float2 position;
-        float2 texCoord;
-        float4 color;
-        float4 clipRect;
-    };
-
-    struct VertexOut {
-        float4 position [[position]];
-        float2 texCoord;
-        float4 color;
-        float2 screenPos;
-        float4 clipRect;
-    };
-
-    struct Uniforms {
-        float2 viewportSize;
-    };
-
-    vertex VertexOut vertex_main(const device VertexIn* vertices [[buffer(0)]],
-                                 constant Uniforms& uniforms [[buffer(1)]],
-                                 uint vid [[vertex_id]]) {
-        VertexOut out;
-        float2 pos = vertices[vid].position;
-        float2 ndc;
-        ndc.x = (pos.x / uniforms.viewportSize.x) * 2.0 - 1.0;
-        ndc.y = 1.0 - (pos.y / uniforms.viewportSize.y) * 2.0;
-        out.position = float4(ndc, 0.0, 1.0);
-        out.texCoord = vertices[vid].texCoord;
-        out.color = vertices[vid].color;
-        out.screenPos = vertices[vid].position;
-        out.clipRect = vertices[vid].clipRect;
-        return out;
-    }
-
-    fragment float4 fragment_main(VertexOut in [[stage_in]],
-                                  texture2d<float> tex [[texture(0)]],
-                                  sampler smp [[sampler(0)]]) {
-        float2 p = in.screenPos;
-        float4 clip = in.clipRect;
-        if (p.x < clip.x || p.x > (clip.x + clip.z) || p.y < clip.y || p.y > (clip.y + clip.w)) {
-            discard_fragment();
+    // Prefetching logic...
+    private func prefetchThumbnailsAround(visibleMin: Int, visibleMax: Int, prefetchSize: CGSize, aheadCount: Int) {
+        let now = CACurrentMediaTime()
+        if now - lastPrefetchTime < 0.1 { return }
+        lastPrefetchTime = now
+        
+        let center = (visibleMin + visibleMax) / 2
+        if abs(center - lastPrefetchAnchor) < 10 { return }
+        lastPrefetchAnchor = center
+        
+        // Simple prefetch logic
+        let start = max(0, visibleMin - aheadCount)
+        let end = min(files.count - 1, visibleMax + aheadCount)
+        
+        for i in start...end {
+            if i >= visibleMin && i <= visibleMax { continue } // Skip visible
+            let file = files[i]
+            _ = thumbnailInfo(for: file, size: prefetchSize)
         }
-        float4 sample = tex.sample(smp, in.texCoord);
-        return sample * in.color;
     }
-    """
-}
 
-private extension NSColor {
-    func toFloat4() -> SIMD4<Float> {
-        let color = usingColorSpace(.deviceRGB) ?? self
-        return SIMD4<Float>(Float(color.redComponent), Float(color.greenComponent), Float(color.blueComponent), Float(color.alphaComponent))
+    private func appendMarqueeBorder(_ rect: CGRect, color: SIMD4<Float>, clipRect: CGRect, to vertices: inout [Vertex]) {
+        let t = CGFloat(1)
+        let top = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: t)
+        let bottom = CGRect(x: rect.minX, y: rect.maxY - t, width: rect.width, height: t)
+        let left = CGRect(x: rect.minX, y: rect.minY, width: t, height: rect.height)
+        let right = CGRect(x: rect.maxX - t, y: rect.minY, width: t, height: rect.height)
+        
+        appendQuad(rect: top, texRect: .zero, color: color, clipRect: clipRect, to: &vertices)
+        appendQuad(rect: bottom, texRect: .zero, color: color, clipRect: clipRect, to: &vertices)
+        appendQuad(rect: left, texRect: .zero, color: color, clipRect: clipRect, to: &vertices)
+        appendQuad(rect: right, texRect: .zero, color: color, clipRect: clipRect, to: &vertices)
+    }
+
+    private func approach(current: Float, target: Float, speed: Float) -> Float {
+        let dt = Float(frameDelta)
+        let diff = target - current
+        if abs(diff) < 0.001 { return target }
+        return current + diff * min(1.0, dt * speed)
+    }
+
+    private func appendBreadcrumb(_ text: String, alpha: Float, viewportClip: CGRect, toBackground: inout [Vertex], toText: inout [Vertex]) {
+        let padding: CGFloat = 8
+        let height: CGFloat = 26
+        let width = nameAtlas.measureWidth(text) + padding * 2
+        
+        // Center top
+        let x = (viewportSize.width - width) / 2
+        let y: CGFloat = 40
+        let rect = CGRect(x: x, y: y, width: width, height: height)
+        
+        let bg = SIMD4<Float>(0.2, 0.2, 0.2, 0.9 * alpha)
+        appendRoundedRect(rect, radius: 13, color: bg, clipRect: viewportClip, to: &toBackground)
+        
+        let textRect = CGRect(x: x + padding, y: y + 4, width: width - padding * 2, height: height - 8)
+        let textColor = SIMD4<Float>(1, 1, 1, alpha)
+        _ = appendText(text, in: textRect, clipRect: viewportClip, color: textColor, atlas: nameAtlas, to: &toText)
+    }
+
+    private func appendScrollbar(viewport: CGRect, to vertices: inout [Vertex]) {
+        let trackHeight = viewport.height
+        let thumbHeight = max(30, trackHeight * (viewport.height / contentHeight))
+        let progress = scrollOffset / (contentHeight - viewport.height)
+        let travel = trackHeight - thumbHeight - 8 // 4px padding top/bottom
+        let y = 4 + travel * progress
+        
+        let rect = CGRect(x: viewport.width - 10, y: y, width: 6, height: thumbHeight)
+        let color = SIMD4<Float>(0.5, 0.5, 0.5, 0.5)
+        appendRoundedRect(rect, radius: 3, color: color, clipRect: viewport, to: &vertices)
+    }
+    
+    private func gridLayout(for width: CGFloat) -> MetalListInteraction.GridLayout {
+        let itemWidth: CGFloat = 140
+        let itemHeight: CGFloat = 168
+        let spacing: CGFloat = 16
+        let available = width - spacing // at least one spacing
+        let columns = max(1, Int(available / (itemWidth + spacing)))
+        
+        // Center the grid
+        let totalWidth = CGFloat(columns) * itemWidth + CGFloat(columns - 1) * spacing
+        let inset = max(spacing, (width - totalWidth) / 2)
+        
+        return MetalListInteraction.GridLayout(
+            columns: columns,
+            itemSize: CGSize(width: itemWidth, height: itemHeight),
+            spacing: spacing,
+            inset: inset
+        )
+    }
+    
+    // Helper to get static shader methods
+    static func makePipeline(device: MTLDevice) -> MTLRenderPipelineState? {
+        // Load from the module bundle (required for SwiftPM packages)
+        guard let library = try? device.makeDefaultLibrary(bundle: Bundle.module) else {
+            let msg = "MetalListRenderer: Failed to load Metal library from module bundle. Check Package.swift resources."
+            DebugLogger.shared.log(msg)
+            print("MetalListRenderer: Failed to load Metal library from module bundle.")
+            print("MetalListRenderer: Shaders.metal must be in BetterFinderCore module resources.")
+            return nil
+        }
+        
+        guard let vertexFunction = library.makeFunction(name: "list_vertex"),
+              let fragmentFunction = library.makeFunction(name: "list_fragment") else {
+            DebugLogger.shared.log("MetalListRenderer: Failed to find shader functions 'list_vertex' or 'list_fragment'.")
+            print("MetalListRenderer: Failed to find shader functions 'list_vertex' or 'list_fragment'.")
+            return nil
+        }
+        
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = vertexFunction
+        desc.fragmentFunction = fragmentFunction
+        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        desc.colorAttachments[0].isBlendingEnabled = true
+        desc.colorAttachments[0].rgbBlendOperation = .add
+        desc.colorAttachments[0].alphaBlendOperation = .add
+        desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        desc.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
+        desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        
+        do {
+            return try device.makeRenderPipelineState(descriptor: desc)
+        } catch {
+            print("MetalListRenderer: Pipeline creation failed: \(error)")
+            return nil
+        }
+    }
+
+    
+    static func makeSampler(device: MTLDevice) -> MTLSamplerState {
+        let desc = MTLSamplerDescriptor()
+        desc.minFilter = .linear
+        desc.magFilter = .linear
+        return device.makeSamplerState(descriptor: desc)!
     }
 }

@@ -104,7 +104,8 @@ class ModernPathBar: NSView {
             )
             
             segment.onTap = { [weak self] in
-                self?.delegate?.pathBar(self!, didSelectURL: componentURL)
+                guard let self = self else { return }
+                self.delegate?.pathBar(self, didSelectURL: componentURL)
             }
             
             stackView.addArrangedSubview(segment)
@@ -167,6 +168,7 @@ class PathSegmentView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     
     private func setupTracking() {
+        guard !isLast else { return }
         let tracking = NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
@@ -188,26 +190,22 @@ class PathSegmentView: NSView {
     override func mouseEntered(with event: NSEvent) {
         guard !isLast else { return }
         isHovered = true
-        updateAppearance(animated: true)
+        updateAppearance(animated: false)
     }
     
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        updateAppearance(animated: true)
+        updateAppearance(animated: false)
     }
     
     private func updateAppearance(animated: Bool) {
-        let duration = animated ? DesignSystem.Animation.fast : 0
-        
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            
-            if isHovered {
-                animator().layer?.backgroundColor = DesignSystem.Colors.surfaceHover.nsColor.cgColor
-            } else {
-                animator().layer?.backgroundColor = NSColor.clear.cgColor
-            }
+        if isLast {
+            layer?.backgroundColor = NSColor.clear.cgColor
+            return
         }
+        layer?.backgroundColor = isHovered
+            ? DesignSystem.Colors.surfaceHover.nsColor.cgColor
+            : NSColor.clear.cgColor
     }
 }
 

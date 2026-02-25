@@ -16,7 +16,12 @@ public final class NativeIndexer {
     private init() {}
 
     public func index(roots: [URL], depth: Int, includeHidden: Bool) -> Bool {
+        if getenv("BF_NO_NATIVE_INDEXER") != nil {
+            return false
+        }
+
         guard let binaryURL = locateBinary(), !roots.isEmpty else { return false }
+
 
         let dbPath = metadataIndexPath()
         let mapPath = SharedIndexMap.mapURL()?.path ?? ""

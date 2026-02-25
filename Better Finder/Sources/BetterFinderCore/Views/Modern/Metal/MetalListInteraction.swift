@@ -63,6 +63,31 @@ final class MetalListInteraction {
         selectedIndices = IndexSet(integer: index)
         lastSelectionAnchor = index
     }
+    
+    func selectIndex(_ index: Int, modifiers: NSEvent.ModifierFlags) {
+        let isCommand = modifiers.contains(.command)
+        let isShift = modifiers.contains(.shift)
+        
+        if isShift, let anchor = lastSelectionAnchor {
+            let range = (min(anchor, index))...(max(anchor, index))
+            selectedIndices = IndexSet(range)
+        } else if isCommand {
+            if selectedIndices.contains(index) {
+                selectedIndices.remove(index)
+            } else {
+                selectedIndices.insert(index)
+            }
+            lastSelectionAnchor = index
+        } else {
+            selectedIndices = IndexSet(integer: index)
+            lastSelectionAnchor = index
+        }
+    }
+
+    func hitTest(point: CGPoint, scrollOffset: CGFloat, rowHeight: CGFloat) -> Int? {
+        let index = indexAt(point: point, scrollOffset: scrollOffset, rowHeight: rowHeight)
+        return (index >= 0 && index < filesCount) ? index : nil
+    }
 
     func handleMouseDown(
         point: CGPoint,

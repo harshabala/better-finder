@@ -8,6 +8,10 @@ public final class FileSystemEventsMonitor {
     private var watchedPaths: [String] = []
     private let eventQueue = DispatchQueue(label: "BetterFinder.FSEvents", qos: .utility)
     public var onEvent: ((String) -> Void)?
+    private var pendingPaths = Set<String>()
+    private var flushWorkItem: DispatchWorkItem?
+    private let flushInterval: TimeInterval = 0.35
+    private let maxPendingPaths = 512
     
     private init() {}
     
@@ -19,6 +23,11 @@ public final class FileSystemEventsMonitor {
     }
     
     public func stop() {
+        eventQueue.sync {
+            flushWorkItem?.cancel()
+            flushWorkItem = nil
+            pendingPaths.removeAll()
+        }
         if let stream {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
@@ -68,13 +77,34 @@ public final class FileSystemEventsMonitor {
     }
     
     private func handleEvent(path: String) {
-        MetadataIndex.shared.markDirty(path)
-        let parent = URL(fileURLWithPath: path).deletingLastPathComponent().path
-        MetadataIndex.shared.markDirty(parent)
-        MetadataHotCache.shared.invalidate(path: path)
-        MetadataHotCache.shared.invalidate(path: parent)
-        Task { await AsyncFileManager.shared.invalidateCache(for: path) }
-        Task { await AsyncFileManager.shared.invalidateCache(for: parent) }
-        onEvent?(path)
+        let normalizedPath = IndexingPaths.normalize(path)
+        let normalizedParent = IndexingPaths.normalize(
+            URL(fileURLWithPath: normalizedPath).deletingLastPathComponent().path
+        )
+        
+        if pendingPaths.count < maxPendingPaths {
+            pendingPaths.insert(normalizedPath)
+            pendingPaths.insert(normalizedParent)
+        }
+        
+        guard flushWorkItem == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.flushPendingEvents()
+        }
+        flushWorkItem = work
+        eventQueue.asyncAfter(deadline: .now() + flushInterval, execute: work)
+    }
+    
+    private func flushPendingEvents() {
+        let paths = pendingPaths
+        pendingPaths.removeAll()
+        flushWorkItem = nil
+        
+        for path in paths {
+            MetadataIndex.shared.markDirty(path)
+            MetadataHotCache.shared.invalidate(path: path)
+            Task { await AsyncFileManager.shared.invalidateCache(for: path) }
+            onEvent?(path)
+        }
     }
 }

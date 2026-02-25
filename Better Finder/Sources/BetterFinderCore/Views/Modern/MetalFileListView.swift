@@ -18,10 +18,9 @@ final class MetalFileListView: NSView, FileListViewProtocol {
 
     override init(frame frameRect: NSRect) {
         guard let device = MTLCreateSystemDefaultDevice() else {
-            self.mtkView = MetalListMTKView(frame: .zero, device: nil)
-            self.renderer = MetalListRenderer(device: MTLCreateSystemDefaultDevice()!)
-            super.init(frame: frameRect)
-            return
+            // Metal not available - this should never happen in practice,
+            // but if it does, we need to fail gracefully
+            fatalError("MetalFileListView requires Metal support. Use ModernFileListView instead.")
         }
 
         self.mtkView = MetalListMTKView(frame: .zero, device: device)

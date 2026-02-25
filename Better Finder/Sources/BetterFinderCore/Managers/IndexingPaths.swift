@@ -12,7 +12,12 @@ public struct IndexingPaths {
             home.appendingPathComponent("Pictures"),
             home.appendingPathComponent("Library/CloudStorage"),
             home.appendingPathComponent("Library/Mobile Documents"),
-            home.appendingPathComponent("Library/Containers/com.apple.Music")
+            home.appendingPathComponent("Library/Containers/com.apple.Music"),
+            // Do not index/watch Better Finder's own database and caches.
+            home.appendingPathComponent("Library/Application Support/BetterFinder"),
+            home.appendingPathComponent("Library/Caches/BetterFinder"),
+            home.appendingPathComponent("Library/Logs/BetterFinder"),
+            home.appendingPathComponent("Library/Saved Application State/com.betterfinder.app.savedState")
         ]
         for url in builtIns {
             excludes.insert(normalize(url.path))
@@ -45,16 +50,30 @@ public struct IndexingPaths {
         var pathSet = Set<String>()
         var rootSet = Set<URL>()
         let excluded = excludedPrefixes(defaults: defaults)
+        let fm = FileManager.default
         
         func add(_ url: URL) {
             let standardized = url.standardizedFileURL
+            // Guardrail: avoid indexing whole-system roots by default.
+            if standardized.path == "/" || standardized.path == "/System" || standardized.path == "/Volumes" {
+                return
+            }
             guard !isExcluded(standardized.path, excluded: excluded) else { return }
             rootSet.insert(standardized)
             pathSet.insert(standardized.path)
         }
         
-        let fm = FileManager.default
-        add(fm.homeDirectoryForCurrentUser)
+        func addIfDirectory(_ url: URL) {
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { return }
+            add(url)
+        }
+        
+        let home = fm.homeDirectoryForCurrentUser
+        // Keep default scope intentionally narrow for predictable memory/CPU at launch.
+        addIfDirectory(home.appendingPathComponent("Desktop"))
+        addIfDirectory(home.appendingPathComponent("Documents"))
+        addIfDirectory(home.appendingPathComponent("Downloads"))
         add(URL(fileURLWithPath: "/Applications"))
         
         if let favorites = defaults.array(forKey: "Favorites") as? [String] {
@@ -68,16 +87,9 @@ public struct IndexingPaths {
                 add(URL(fileURLWithPath: path))
             }
         }
-        
-        let volumes = fm.mountedVolumeURLs(
-            includingResourceValuesForKeys: [.volumeIsBrowsableKey],
-            options: [.skipHiddenVolumes]
-        ) ?? []
-        for volume in volumes {
-            let isBrowsable = (try? volume.resourceValues(forKeys: [.volumeIsBrowsableKey]))?.volumeIsBrowsable ?? false
-            if isBrowsable {
-                add(volume)
-            }
+
+        if rootSet.isEmpty {
+            add(home)
         }
         
         let paths = Array(pathSet).sorted()
@@ -85,8 +97,11 @@ public struct IndexingPaths {
         return (paths, roots)
     }
 
-    private static func normalize(_ path: String) -> String {
+    public static func normalize(_ path: String) -> String {
         if path == "/" { return path }
-        return path.hasSuffix("/") ? String(path.dropLast()) : path
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
+
+
 }

@@ -454,68 +454,111 @@ struct ParentBlock {
     uint32_t reserved;
 };
 
-static void write_index_map(const std::string &path, const std::vector<Entry> &entries_in) {
-    // Ensure parent directory exists
-    std::string dir = path;
-    auto pos = dir.find_last_of('/');
-    if (pos != std::string::npos) {
-        dir = dir.substr(0, pos);
-        if (!dir.empty()) {
-            std::string cmd = "mkdir -p \"" + dir + "\"";
-            std::system(cmd.c_str());
-        }
-    }
-
-    // Sort entries by parent for O(1) block lookups
-    std::vector<Entry> entries = entries_in;
-    std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
-        if (a.parent != b.parent) return a.parent < b.parent;
-        return a.name < b.name;
-    });
-
-    std::string tmp = path + ".tmp";
-    FILE *fp = std::fopen(tmp.c_str(), "wb");
-    if (!fp) {
-        return;
-    }
-
-    // Header: magic(8) + version(4) + count(4) + parent_table_offset_placeholder(8)
-    char magic[8] = {'B','F','I','M','A','P','0','2'};
-    uint32_t version = 2;
-    uint32_t count = static_cast<uint32_t>(entries.size());
-    uint64_t parent_table_offset_placeholder = 0;
-    std::fwrite(magic, 1, sizeof(magic), fp);
-    std::fwrite(&version, sizeof(version), 1, fp);
-    std::fwrite(&count, sizeof(count), 1, fp);
-    long header_offset_pos = std::ftell(fp);
-    std::fwrite(&parent_table_offset_placeholder, sizeof(parent_table_offset_placeholder), 1, fp);
-
-    // Build parent blocks while writing entries
-    std::vector<ParentBlock> parent_blocks;
-    std::string current_parent;
-    uint64_t block_start_offset = 0;
-    uint32_t block_count = 0;
-
-    for (size_t i = 0; i < entries.size(); ++i) {
-        const auto &entry = entries[i];
-
-        // Track parent block boundaries
-        if (entry.parent != current_parent) {
-            // Save previous block if any
-            if (!current_parent.empty() || block_count > 0) {
-                parent_blocks.push_back({
-                    hash_string(current_parent),
-                    block_start_offset,
-                    block_count,
-                    0
-                });
+// Stream writer to handle direct file output
+class IndexWriter {
+public:
+    IndexWriter(const std::string &path) : path_(path) {
+        // Ensure parent directory exists
+        std::string dir = path;
+        auto pos = dir.find_last_of('/');
+        if (pos != std::string::npos) {
+            dir = dir.substr(0, pos);
+            if (!dir.empty()) {
+                std::string cmd = "mkdir -p \"" + dir + "\"";
+                std::system(cmd.c_str());
             }
-            current_parent = entry.parent;
-            block_start_offset = static_cast<uint64_t>(std::ftell(fp));
-            block_count = 0;
+        }
+    }
+
+    bool open() {
+        tmp_path_ = path_ + ".tmp";
+        fp_ = std::fopen(tmp_path_.c_str(), "wb");
+        if (!fp_) return false;
+
+        // Write Header placeholder
+        char magic[8] = {'B','F','I','M','A','P','0','2'};
+        uint32_t version = 2;
+        uint32_t count_placeholder = 0;
+        uint64_t offset_placeholder = 0;
+        
+        std::fwrite(magic, 1, sizeof(magic), fp_);
+        std::fwrite(&version, sizeof(version), 1, fp_);
+        std::fwrite(&count_placeholder, sizeof(count_placeholder), 1, fp_);
+        header_offset_pos_ = std::ftell(fp_);
+        std::fwrite(&offset_placeholder, sizeof(offset_placeholder), 1, fp_);
+        
+        return true;
+    }
+
+    void write_directory_entries(const std::string &parent, std::vector<Entry> &entries) {
+        if (entries.empty()) return;
+
+        // 1. Sort entries by name
+        std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
+            return a.name < b.name;
+        });
+
+        // 2. Record parent block start
+        uint64_t block_start = static_cast<uint64_t>(std::ftell(fp_));
+        
+        // 3. Write entries
+        for (const auto &entry : entries) {
+            write_entry(entry);
+        }
+        
+        // 4. Save block info
+        parent_blocks_.push_back({
+            hash_string(parent),
+            block_start,
+            static_cast<uint32_t>(entries.size()),
+            0
+        });
+        
+        total_entries_ += entries.size();
+    }
+
+    void close() {
+        if (!fp_) return;
+
+        // Write Parent Table
+        uint64_t parent_table_offset = static_cast<uint64_t>(std::ftell(fp_));
+        uint32_t parent_block_count = static_cast<uint32_t>(parent_blocks_.size());
+        
+        std::fwrite(&parent_block_count, sizeof(parent_block_count), 1, fp_);
+        for (const auto &block : parent_blocks_) {
+            std::fwrite(&block.parent_hash, sizeof(block.parent_hash), 1, fp_);
+            std::fwrite(&block.offset, sizeof(block.offset), 1, fp_);
+            std::fwrite(&block.count, sizeof(block.count), 1, fp_);
+            std::fwrite(&block.reserved, sizeof(block.reserved), 1, fp_);
         }
 
-        // Write entry
+        // Update Header
+        std::fseek(fp_, 8, SEEK_SET); // Skip magic (8)
+        // Write version (4 - skipped), count (4), offset (8)
+        // Actually structure is: Magic(8) Version(4) Count(4) Offset(8)
+        // Pos 8 is Version. Pos 12 is Count.
+        std::fseek(fp_, 12, SEEK_SET);
+        std::fwrite(&total_entries_, sizeof(total_entries_), 1, fp_);
+        // Pos 16 is Offset (header_offset_pos_ points here)
+        std::fseek(fp_, header_offset_pos_, SEEK_SET);
+        std::fwrite(&parent_table_offset, sizeof(parent_table_offset), 1, fp_);
+
+        std::fflush(fp_);
+        std::fclose(fp_);
+        fp_ = nullptr;
+
+        std::rename(tmp_path_.c_str(), path_.c_str());
+    }
+
+private:
+    std::string path_;
+    std::string tmp_path_;
+    FILE *fp_ = nullptr;
+    long header_offset_pos_ = 0;
+    uint32_t total_entries_ = 0;
+    std::vector<ParentBlock> parent_blocks_;
+
+    void write_entry(const Entry &entry) {
         uint32_t pathLen = static_cast<uint32_t>(entry.path.size());
         uint32_t parentLen = static_cast<uint32_t>(entry.parent.size());
         uint32_t nameLen = static_cast<uint32_t>(entry.name.size());
@@ -523,49 +566,102 @@ static void write_index_map(const std::string &path, const std::vector<Entry> &e
         if (entry.is_dir) flags |= 0x1;
         if (entry.is_hidden) flags |= 0x2;
         uint8_t padding[7] = {0};
-        std::fwrite(&pathLen, sizeof(pathLen), 1, fp);
-        std::fwrite(&parentLen, sizeof(parentLen), 1, fp);
-        std::fwrite(&nameLen, sizeof(nameLen), 1, fp);
-        std::fwrite(&flags, sizeof(flags), 1, fp);
-        std::fwrite(padding, sizeof(padding), 1, fp);
-        std::fwrite(&entry.size, sizeof(entry.size), 1, fp);
-        std::fwrite(&entry.mtime, sizeof(entry.mtime), 1, fp);
-        std::fwrite(entry.path.data(), 1, pathLen, fp);
-        std::fwrite(entry.parent.data(), 1, parentLen, fp);
-        std::fwrite(entry.name.data(), 1, nameLen, fp);
-
-        block_count++;
+        
+        std::fwrite(&pathLen, sizeof(pathLen), 1, fp_);
+        std::fwrite(&parentLen, sizeof(parentLen), 1, fp_);
+        std::fwrite(&nameLen, sizeof(nameLen), 1, fp_);
+        std::fwrite(&flags, sizeof(flags), 1, fp_);
+        std::fwrite(padding, sizeof(padding), 1, fp_);
+        std::fwrite(&entry.size, sizeof(entry.size), 1, fp_);
+        std::fwrite(&entry.mtime, sizeof(entry.mtime), 1, fp_);
+        std::fwrite(entry.path.data(), 1, pathLen, fp_);
+        std::fwrite(entry.parent.data(), 1, parentLen, fp_);
+        std::fwrite(entry.name.data(), 1, nameLen, fp_);
     }
+};
 
-    // Save last block
-    if (!current_parent.empty() || block_count > 0) {
-        parent_blocks.push_back({
-            hash_string(current_parent),
-            block_start_offset,
-            block_count,
-            0
-        });
+
+
+
+static void index_tree_streaming(sqlite3 *db,
+                                 sqlite3_stmt *delete_stmt,
+                                 sqlite3_stmt *insert_stmt,
+                                 sqlite3_stmt *dir_stmt,
+                                 const std::string &root,
+                                 int depth,
+                                 bool include_hidden,
+                                 const std::vector<std::string> &exclude_prefixes,
+                                 IndexWriter &writer) {
+    struct Task { std::string path; int depth; };
+    std::vector<Task> stack;
+    stack.push_back({root, depth});
+
+    while (!stack.empty()) {
+        Task task = stack.back();
+        stack.pop_back();
+        if (should_exclude(task.path, exclude_prefixes)) {
+            continue;
+        }
+
+        std::vector<Entry> entries;
+        std::vector<std::string> subdirs;
+        read_directory(task.path, include_hidden, exclude_prefixes, entries, subdirs);
+        
+        // STREAMING WRITE: Write entries immediately
+        // No need to accumulate in a giant vector
+        writer.write_directory_entries(task.path, entries);
+
+        bool success = false;
+        int retries = 0;
+        while (!success && retries < 5) {
+            if (sqlite3_exec(db, "BEGIN IMMEDIATE TRANSACTION;", nullptr, nullptr, nullptr) == SQLITE_OK) {
+                sqlite3_bind_text(delete_stmt, 1, task.path.c_str(), -1, SQLITE_TRANSIENT);
+                if (sqlite3_step(delete_stmt) != SQLITE_DONE) {
+                    // Error handling?
+                }
+                sqlite3_reset(delete_stmt);
+
+                for (const auto &entry : entries) {
+                    sqlite3_bind_text(insert_stmt, 1, entry.path.c_str(), -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_text(insert_stmt, 2, entry.parent.c_str(), -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_text(insert_stmt, 3, entry.name.c_str(), -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_text(insert_stmt, 4, entry.extension.c_str(), -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_int(insert_stmt, 5, entry.is_dir ? 1 : 0);
+                    sqlite3_bind_int(insert_stmt, 6, entry.is_hidden ? 1 : 0);
+                    sqlite3_bind_int64(insert_stmt, 7, entry.size);
+                    sqlite3_bind_double(insert_stmt, 8, entry.mtime);
+                    sqlite3_step(insert_stmt);
+                    sqlite3_reset(insert_stmt);
+                }
+
+                double mtime = dir_mtime(task.path);
+                sqlite3_bind_text(dir_stmt, 1, task.path.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_double(dir_stmt, 2, mtime);
+                sqlite3_bind_double(dir_stmt, 3, now_seconds());
+                sqlite3_step(dir_stmt);
+                sqlite3_reset(dir_stmt);
+
+                if (sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr) == SQLITE_OK) {
+                    success = true;
+                } else {
+                    // unexpected commit fail, rollback
+                    sqlite3_exec(db, "ROLLBACK;", nullptr, nullptr, nullptr);
+                }
+            } else {
+                // BEGIN failed, wait and retry
+                usleep(100000 * (retries + 1)); // 100ms * retry
+            }
+            retries++;
+        }
+
+        if (task.depth == 0) {
+            continue;
+        }
+        int next_depth = task.depth > 0 ? task.depth - 1 : -1;
+        for (const auto &subdir : subdirs) {
+            stack.push_back({subdir, next_depth});
+        }
     }
-
-    // Write parent table
-    uint64_t parent_table_offset = static_cast<uint64_t>(std::ftell(fp));
-    uint32_t parent_block_count = static_cast<uint32_t>(parent_blocks.size());
-    std::fwrite(&parent_block_count, sizeof(parent_block_count), 1, fp);
-
-    for (const auto &block : parent_blocks) {
-        std::fwrite(&block.parent_hash, sizeof(block.parent_hash), 1, fp);
-        std::fwrite(&block.offset, sizeof(block.offset), 1, fp);
-        std::fwrite(&block.count, sizeof(block.count), 1, fp);
-        std::fwrite(&block.reserved, sizeof(block.reserved), 1, fp);
-    }
-
-    // Go back and write actual parent table offset
-    std::fseek(fp, header_offset_pos, SEEK_SET);
-    std::fwrite(&parent_table_offset, sizeof(parent_table_offset), 1, fp);
-
-    std::fflush(fp);
-    std::fclose(fp);
-    std::rename(tmp.c_str(), path.c_str());
 }
 
 static bool equivalent_entry(const Entry &lhs, const Entry &rhs) {
@@ -666,86 +762,49 @@ int main(int argc, char **argv) {
     sqlite3_prepare_v2(db, insert_sql, -1, &insert_stmt, nullptr);
     sqlite3_prepare_v2(db, dir_sql, -1, &dir_stmt, nullptr);
 
-    std::vector<Entry> all_entries;
-    all_entries.reserve(100000);
-    std::unordered_map<std::string, Entry> previous_index;
-    size_t pass_counter = 0;
+    // Legacy Delta logic removed for memory optimization
+    // We now always write a full fresh map for simplicity and speed
+    // Ideally, delta logic would also be streaming, but for now we focus on the initial index memory usage.
 
     auto run_pass = [&](void) {
-        all_entries.clear();
+        sqlite3_exec(db, "PRAGMA optimize;", nullptr, nullptr, nullptr);
+        
+        IndexWriter writer(opt.map_path);
+        if (!writer.open()) {
+             std::fprintf(stderr, "Failed to open map file: %s\n", opt.map_path.c_str());
+             return;
+        }
+
         for (const auto &root : opt.roots) {
-            if (should_exclude(root, opt.exclude_prefixes)) {
-                continue;
-            }
-            if (opt.depth == 0) {
-                std::vector<Entry> entries;
-                std::vector<std::string> subdirs;
-                read_directory(root, opt.include_hidden, opt.exclude_prefixes, entries, subdirs);
-                for (const auto &entry : entries) {
-                    all_entries.push_back(entry);
-                }
-                index_directory(db, delete_stmt, insert_stmt, dir_stmt, root, opt.include_hidden, opt.exclude_prefixes);
-            } else {
-                index_tree(db, delete_stmt, insert_stmt, dir_stmt, root, opt.depth, opt.include_hidden, opt.exclude_prefixes, all_entries);
-            }
+            index_tree_streaming(db,
+                                 delete_stmt,
+                                 insert_stmt,
+                                 dir_stmt,
+                                 root,
+                                 opt.depth,
+                                 opt.include_hidden,
+                                 opt.exclude_prefixes,
+                                 writer);
         }
-
-        std::sort(all_entries.begin(), all_entries.end(), [](const Entry &lhs, const Entry &rhs) {
-            return lhs.path < rhs.path;
-        });
-
-        std::unordered_map<std::string, Entry> current_index;
-        current_index.reserve(all_entries.size() * 2);
-        for (const auto &entry : all_entries) {
-            current_index[entry.path] = entry;
-        }
-
-        std::vector<Entry> upserts;
-        upserts.reserve(current_index.size() / 4 + 8);
-        for (const auto &item : current_index) {
-            auto prev = previous_index.find(item.first);
-            if (prev == previous_index.end() || !equivalent_entry(prev->second, item.second)) {
-                upserts.push_back(item.second);
-            }
-        }
-
-        std::vector<std::string> deletes;
-        deletes.reserve(previous_index.size() / 8 + 8);
-        for (const auto &item : previous_index) {
-            if (current_index.find(item.first) == current_index.end()) {
-                deletes.push_back(item.first);
-            }
-        }
-
-        if (!opt.delta_path.empty()) {
-            write_delta_map(opt.delta_path, upserts, deletes);
-        }
-
-        bool snapshotNeeded = (!opt.daemon) ||
-                              (pass_counter == 0) ||
-                              (pass_counter % 12 == 0) ||
-                              (upserts.size() + deletes.size() > (current_index.size() / 3 + 1));
-
-        if (snapshotNeeded && !opt.map_path.empty()) {
-            write_index_map(opt.map_path, all_entries);
-        }
-
-        previous_index.swap(current_index);
-        pass_counter += 1;
+        
+        writer.close();
+        write_heartbeat(opt.heartbeat_path);
     };
 
-    do {
-        run_pass();
-        write_heartbeat(opt.heartbeat_path);
-        if (!opt.daemon) {
-            break;
+    if (opt.daemon) {
+        while (true) {
+            run_pass();
+            sleep(opt.interval);
         }
-        sleep(static_cast<unsigned int>(opt.interval));
-    } while (true);
+    } else {
+        run_pass();
+    }
 
     sqlite3_finalize(delete_stmt);
     sqlite3_finalize(insert_stmt);
     sqlite3_finalize(dir_stmt);
     sqlite3_close(db);
+
     return 0;
 }
+

@@ -35,7 +35,45 @@ final class SharedIndexMap {
     private var legacyEntriesByParent: [String: [Entry]]?
     private var legacyAllEntries: [Entry]?
 
+    // Defensive limits for on-disk map files.
+    // Keep these conservative to avoid runaway memory usage from corrupt files.
+    private let maxMapFileSizeBytes: UInt64 = 256 * 1024 * 1024
+    private let maxDeltaFileSizeBytes: UInt64 = 32 * 1024 * 1024
+    private let maxEntryCountLimit: UInt32 = 5_000_000
+    private let maxLegacyEntryCountLimit: UInt32 = 500_000
+    private let maxParentBlockCountLimit: UInt32 = 1_000_000
+    private let maxStringFieldBytes: UInt32 = 16_384
+
+    func reset() {
+        queue.sync {
+            mappedData = nil
+            parentBlocks.removeAll()
+            mapVersion = 0
+            entryCount = 0
+            parentTableOffset = 0
+            mapSignature = nil
+            deltaSignature = nil
+            hasLoaded = false
+            legacyEntriesByParent = nil
+            legacyAllEntries = nil
+        }
+    }
+
     private init() {}
+
+    private func markMapUnavailableLocked(signature: Signature?) {
+        mappedData = nil
+        parentBlocks.removeAll()
+        mapVersion = 0
+        entryCount = 0
+        parentTableOffset = 0
+        hasLoaded = false
+        legacyEntriesByParent = nil
+        legacyAllEntries = nil
+        mapSignature = signature
+        deltaSignature = nil
+    }
+
 
     // MARK: - Version Detection
     
@@ -66,17 +104,19 @@ final class SharedIndexMap {
                 return entriesFromOffsetTable(parent: parent, includeHidden: includeHidden, data: data)
             } else if let legacy = legacyEntriesByParent?[parent] {
                 return legacy.filter { includeHidden || !$0.isHidden }.compactMap { entryToMetadata($0) }
+
             }
-            return []
+            return nil
         }
     }
 
-    private func entriesFromOffsetTable(parent: String, includeHidden: Bool, data: Data) -> [FileMetadata] {
+    private func entriesFromOffsetTable(parent: String, includeHidden: Bool, data: Data) -> [FileMetadata]? {
         let hash = fnvHash(parent)
-        guard let block = parentBlocks[hash] else { return [] }
+        guard let block = parentBlocks[hash] else { return nil }
 
         var results: [FileMetadata] = []
         results.reserveCapacity(Int(block.count))
+
 
         var cursor = Int(block.offset)
         for _ in 0..<block.count {
@@ -176,12 +216,19 @@ final class SharedIndexMap {
             return
         }
 
+        if mapSig.size > maxMapFileSizeBytes {
+            markMapUnavailableLocked(signature: mapSig)
+            return
+        }
+
         if mapSignature == nil || !signaturesEqual(mapSignature!, mapSig) {
             guard let data = try? Data(contentsOf: mapURL, options: [.mappedIfSafe]) else {
+                markMapUnavailableLocked(signature: mapSig)
                 return
             }
 
             if !parseMapHeader(data: data) {
+                markMapUnavailableLocked(signature: mapSig)
                 return
             }
 
@@ -199,6 +246,11 @@ final class SharedIndexMap {
                 return
             }
 
+            if deltaSig.size > maxDeltaFileSizeBytes {
+                deltaSignature = deltaSig
+                return
+            }
+
             if deltaSignature == nil || !signaturesEqual(deltaSignature!, deltaSig) {
                 if let data = try? Data(contentsOf: deltaURL, options: [.mappedIfSafe]) {
                     applyDeltaLegacy(data: data)
@@ -209,6 +261,7 @@ final class SharedIndexMap {
     }
 
     private func parseMapHeader(data: Data) -> Bool {
+        guard data.count >= 16 else { return false }
         var cursor = 0
 
         guard let magic = readBytes(data: data, cursor: &cursor, count: 8),
@@ -222,31 +275,45 @@ final class SharedIndexMap {
             return false
         }
 
+        guard count <= maxEntryCountLimit else {
+            return false
+        }
+
         mapVersion = version
         entryCount = count
+        parentBlocks.removeAll()
+        legacyEntriesByParent = nil
+        legacyAllEntries = nil
 
         if version >= 2 {
             // v2 format: read parent table offset and load parent blocks
-            guard let tableOffset = readUInt64(data: data, cursor: &cursor) else {
+            guard let tableOffset = readUInt64(data: data, cursor: &cursor),
+                  tableOffset < UInt64(data.count) else {
                 return false
             }
             parentTableOffset = tableOffset
             return loadParentTable(data: data)
         } else {
             // v1 format: parse all entries into legacy dictionaries
+            guard count <= maxLegacyEntryCountLimit else {
+                return false
+            }
             return parseFullMapLegacy(data: data, cursor: cursor)
         }
     }
 
     private func loadParentTable(data: Data) -> Bool {
+        guard parentTableOffset < UInt64(data.count) else { return false }
         var cursor = Int(parentTableOffset)
 
-        guard let blockCount = readUInt32(data: data, cursor: &cursor) else {
+        guard let blockCount = readUInt32(data: data, cursor: &cursor),
+              blockCount <= maxParentBlockCountLimit else {
             return false
         }
 
         parentBlocks.removeAll(keepingCapacity: true)
         parentBlocks.reserveCapacity(Int(blockCount))
+        var totalInBlocks: UInt64 = 0
 
         for _ in 0..<blockCount {
             guard let hash = readUInt64(data: data, cursor: &cursor),
@@ -254,8 +321,19 @@ final class SharedIndexMap {
                   let count = readUInt32(data: data, cursor: &cursor) else {
                 return false
             }
-            // Skip reserved bytes
+            // Skip reserved bytes.
+            guard cursor + 4 <= data.count else { return false }
             cursor += 4
+
+            guard offset < UInt64(data.count),
+                  count <= maxEntryCountLimit else {
+                return false
+            }
+
+            totalInBlocks += UInt64(count)
+            guard totalInBlocks <= UInt64(maxEntryCountLimit) else {
+                return false
+            }
 
             parentBlocks[hash] = ParentBlock(parentHash: hash, offset: offset, count: count)
         }
@@ -264,12 +342,13 @@ final class SharedIndexMap {
     }
 
     private func parseFullMapLegacy(data: Data, cursor: Int) -> Bool {
+        guard entryCount <= maxLegacyEntryCountLimit else { return false }
         var c = cursor
         var entries: [Entry] = []
         entries.reserveCapacity(Int(entryCount))
 
         for _ in 0..<entryCount {
-            guard let entry = readEntry(data: data, cursor: &c) else { break }
+            guard let entry = readEntry(data: data, cursor: &c) else { return false }
             entries.append(entry)
         }
 
@@ -309,6 +388,12 @@ final class SharedIndexMap {
               let parentLen = readUInt32(data: data, cursor: &cursor),
               let nameLen = readUInt32(data: data, cursor: &cursor),
               let flags = readUInt8(data: data, cursor: &cursor) else {
+            return nil
+        }
+
+        guard pathLen <= maxStringFieldBytes,
+              parentLen <= maxStringFieldBytes,
+              nameLen <= maxStringFieldBytes else {
             return nil
         }
 

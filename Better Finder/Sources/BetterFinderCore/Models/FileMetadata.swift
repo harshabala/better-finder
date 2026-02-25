@@ -10,6 +10,7 @@ public struct FileMetadata: Identifiable, Hashable, Sendable {
     public let isDirectory: Bool
     public let isHidden: Bool
     public let type: String
+    public var `extension`: String { url.pathExtension }
     
     // Performance: Pre-calculated values
     public let humanSize: String
@@ -89,5 +90,10 @@ public struct FileMetadata: Identifiable, Hashable, Sendable {
         }
         self.humanSize = humanSize
         self.relativeDateString = relativeDateString
+    }
+    
+    /// Tags for this file (lazily fetched from extended attributes)
+    public var tags: [TagsManager.Tag] {
+        TagsManager.shared.tags(for: url)
     }
 }

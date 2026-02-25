@@ -8,6 +8,10 @@
 		<data>
 		8OdavG90TLfwhxYOWY5ONfSWMsc=
 		</data>
+		<key>Resources/BetterFinder_BetterFinderCore.bundle/Shaders.metal</key>
+		<data>
+		0gYt9HB2VDiObF9xfYbMVFYa7dc=
+		</data>
 	</dict>
 	<key>files2</key>
 	<dict>
@@ -15,25 +19,32 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			dP82xHEObeNEnM+TfZxf0q83aX4=
+			2Rihi5IVaoAkQcqPd9/ltR57GKQ=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"74ff36c4710e6de3449ccf937d9c5fd2af37697e"</string>
+			<string>cdhash H"d918a18b92156a802441ca8f77dfe5b51e7b18a4"</string>
 		</dict>
 		<key>MacOS/BetterFinderIndexerCPP</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			YLYS9+vGIME+UhDdvnMoGBNerLY=
+			mVM90/pzcyeqEAIPJtkdARS39Rk=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"60b612f7ebc620c13e5210ddbe732818135eacb6"</string>
+			<string>cdhash H"99533dd3fa737327aa10020f26d91d0114b7f519"</string>
 		</dict>
 		<key>Resources/AppIcon.icns</key>
 		<dict>
 			<key>hash2</key>
 			<data>
 			RfoclSv5u6EceWfAF55kOLTyGCga8daT23moFTdMKhk=
+			</data>
+		</dict>
+		<key>Resources/BetterFinder_BetterFinderCore.bundle/Shaders.metal</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			yFIGV09Kooc7n8L09/5rer5843FDx2qzKG0cJq/0nRE=
 			</data>
 		</dict>
 	</dict>

@@ -12,41 +12,63 @@ final class MetalListScrollController {
     private var isUserInteracting = false
 
     func handleScrollWheel(_ event: NSEvent) {
-        let precise = event.hasPreciseScrollingDeltas
-        let scale: CGFloat = precise ? 1.0 : 12.0
-        let delta = event.scrollingDeltaY * scale
-
-        let impulse = -delta * (precise ? 50.0 : 90.0)
-        velocity += impulse
-        isUserInteracting = true
+        // Trackpads and Magic Mouse use precise deltas and handle their own momentum (phases)
+        if event.hasPreciseScrollingDeltas {
+            let delta = event.scrollingDeltaY
+            applyDelta(-delta)
+            
+            // Check phases to know when user interaction actually ends
+            if event.phase == .began || event.phase == .changed {
+                isUserInteracting = true
+            } else if event.phase == .ended || event.phase == .cancelled {
+                isUserInteracting = false
+            }
+            // If in momentumPhase, system is driving. We set velocity to 0 to avoid interference.
+            velocity = 0
+        } else {
+            // Traditional Mouse Wheel (discrete clicks)
+            // Apply immediate movement for responsivness
+            let scale: CGFloat = 10.0 // Multiplier for mouse wheel
+            let delta = event.scrollingDeltaY * scale
+            applyDelta(-delta)
+            
+            // Add custom momentum for "fling" effect
+            // We use a simpler impulse model here
+            let impulse = -delta * 50.0 
+            // Blend new impulse with existing velocity (with some decay)
+            velocity = (velocity * 0.5) + impulse
+            
+            isUserInteracting = false // Mice don't have "active" states like trackpads
+        }
+        
         lastInputTime = CACurrentMediaTime()
-
-        applyDelta(-delta)
     }
 
     func step(_ dt: CFTimeInterval) {
-        let now = CACurrentMediaTime()
-        if now - lastInputTime > 0.15 {
-            isUserInteracting = false
+        // If system is driving precise scrolling, we don't apply our physics
+        if isUserInteracting {
+            velocity = 0
+            return
         }
 
-        if abs(velocity) < 0.05 {
+        // Apply friction/decay to velocity
+        if abs(velocity) < 0.1 {
             velocity = 0
-            if !isUserInteracting {
-                snapToRow(dt: dt)
-            }
+            snapToRow(dt: dt)
             return
         }
 
         let deltaOffset = velocity * CGFloat(dt)
         applyDelta(deltaOffset)
 
-        let decay: CGFloat = isUserInteracting ? 0.75 : 0.88
+        let decay: CGFloat = 0.92 // Slipperiness factor
         let decayFactor = pow(decay, CGFloat(dt * 60.0))
         velocity *= decayFactor
 
-        if !isUserInteracting && abs(velocity) < 8 {
-            snapToRow(dt: dt)
+        // Snap when slow enough
+        if abs(velocity) < 20 {
+             // Stronger snap when stopping
+             snapToRow(dt: dt)
         }
     }
 
@@ -63,6 +85,9 @@ final class MetalListScrollController {
 
     private func applyDelta(_ delta: CGFloat) {
         let maxOffset = max(0, contentHeight - viewportHeight)
+        
+        // Rubber banding could be added here (allowing < 0 or > maxOffset with resistance)
+        // For now, rigid clamping
         let next = min(max(offset + delta, 0), maxOffset)
         offset = next
         onOffsetChanged?(next)
@@ -73,7 +98,9 @@ final class MetalListScrollController {
         let target = (offset / rowHeight).rounded() * rowHeight
         let diff = target - offset
         if abs(diff) < 0.5 { return }
-        let snapSpeed: CGFloat = 12.0
+        
+        // Gentle snap
+        let snapSpeed: CGFloat = 8.0
         let step = diff * min(1.0, CGFloat(dt) * snapSpeed)
         applyDelta(step)
     }

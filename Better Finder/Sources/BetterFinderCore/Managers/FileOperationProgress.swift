@@ -14,6 +14,14 @@ public final class FileOperationProgress: ObservableObject {
         public var bytesCompleted: Int64 = 0
         public var totalBytes: Int64
         public var isComplete: Bool = false
+        
+        public init(source: URL, destination: URL?, bytesCompleted: Int64 = 0, totalBytes: Int64, isComplete: Bool = false) {
+            self.source = source
+            self.destination = destination
+            self.bytesCompleted = bytesCompleted
+            self.totalBytes = totalBytes
+            self.isComplete = isComplete
+        }
     }
     
     @Published public var operationType: OperationType

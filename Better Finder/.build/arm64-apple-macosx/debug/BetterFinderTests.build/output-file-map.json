@@ -2,11 +2,81 @@
   "": {
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/master.swiftdeps"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/AsyncFileManagerTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/AsyncFileManagerTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/AsyncFileManagerTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/AsyncFileManagerTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/AsyncFileManagerTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/AsyncFileManagerTests.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/BetterFinderTests.swift": {
     "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/BetterFinderTests.d",
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/BetterFinderTests.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/BetterFinderTests~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/BetterFinderTests.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/BetterFinderTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/DesignTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/DesignTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/DesignTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/DesignTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/DesignTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/DesignTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/FuzzyMatcherTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/FuzzyMatcherTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/FuzzyMatcherTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/FuzzyMatcherTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/FuzzyMatcherTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/FuzzyMatcherTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/IndexingTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IndexingTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IndexingTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IndexingTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IndexingTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IndexingTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/IntegrationTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IntegrationTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IntegrationTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IntegrationTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IntegrationTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/IntegrationTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/LaunchFlowTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/LaunchFlowTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/LaunchFlowTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/LaunchFlowTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/LaunchFlowTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/LaunchFlowTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/ManagerTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ManagerTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ManagerTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ManagerTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ManagerTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ManagerTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/PermissionsManagerTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/PermissionsManagerTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/PermissionsManagerTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/PermissionsManagerTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/PermissionsManagerTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/PermissionsManagerTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/StateTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/StateTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/StateTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/StateTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/StateTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/StateTests.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Tests/BetterFinderTests/ViewTests.swift": {
+    "dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ViewTests.d",
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ViewTests.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ViewTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ViewTests.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/debug/BetterFinderTests.build/ViewTests.dia"
   }
 }

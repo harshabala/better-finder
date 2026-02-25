@@ -1,4 +1,11 @@
 import Foundation
+import Combine
+
+public struct IndexingProgressSnapshot {
+    public let fractionCompleted: Double
+    public let completedDirectories: Int
+    public let estimatedTotalDirectories: Int
+}
 
 public final class IndexingManager {
     public static let shared = IndexingManager()
@@ -6,16 +13,35 @@ public final class IndexingManager {
     private let queue = DispatchQueue(label: "BetterFinder.IndexingManager", qos: .utility)
     private let fileManager = FileManager.default
     private var isGlobalIndexing = false
+
+    private struct ProgressState {
+        var processedDirectories: Int
+        var estimatedTotalDirectories: Int
+        var lastPublishedFraction: Double
+    }
+    
+    // Progress Publishing
+    public let isIndexingSubject = CurrentValueSubject<Bool, Never>(false)
+    public let statusSubject = CurrentValueSubject<String, Never>("Indexing idle")
+    public let progressSubject = CurrentValueSubject<IndexingProgressSnapshot, Never>(
+        IndexingProgressSnapshot(fractionCompleted: 0, completedDirectories: 0, estimatedTotalDirectories: 0)
+    )
     
     private init() {}
     
     public func warmDirectories(_ urls: [URL], depth: Int = 2, includeHidden: Bool = false) {
         let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
-        let unique = Array(Set(urls.map { $0.standardizedFileURL }))
-            .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
-            .sorted { $0.path < $1.path }
         queue.async { [weak self] in
             guard let self else { return }
+            self.isIndexingSubject.send(true)
+            defer {
+                self.isIndexingSubject.send(false)
+            }
+            
+            let unique = Array(Set(urls.map { $0.standardizedFileURL }))
+                .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
+                .sorted { $0.path < $1.path }
+            
             if NativeIndexer.shared.index(roots: unique, depth: depth, includeHidden: includeHidden) {
                 SharedIndexMap.shared.forceReload()
                 return
@@ -28,36 +54,75 @@ public final class IndexingManager {
 
     public func startGlobalIndexing(roots: [URL], includeHidden: Bool = false) {
         let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
-        let unique = Array(Set(roots.map { $0.standardizedFileURL }))
-            .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
-            .sorted { $0.path < $1.path }
-        guard !unique.isEmpty else { return }
-        guard !isGlobalIndexing else { return }
-        isGlobalIndexing = true
-        
         queue.async { [weak self] in
             guard let self else { return }
+            guard !self.isGlobalIndexing else {
+                self.statusSubject.send("Indexing already in progress")
+                return
+            }
+            self.isGlobalIndexing = true
+            self.isIndexingSubject.send(true)
+            var progress = ProgressState(
+                processedDirectories: 0,
+                estimatedTotalDirectories: 0,
+                lastPublishedFraction: 0
+            )
+            self.publishProgress(&progress, status: "Indexing started")
+            defer {
+                self.isGlobalIndexing = false
+                self.isIndexingSubject.send(false)
+                self.progressSubject.send(
+                    IndexingProgressSnapshot(
+                        fractionCompleted: 1,
+                        completedDirectories: progress.processedDirectories,
+                        estimatedTotalDirectories: max(progress.estimatedTotalDirectories, progress.processedDirectories)
+                    )
+                )
+            }
+            
+            let unique = Array(Set(roots.map { $0.standardizedFileURL }))
+                .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
+                .sorted { $0.path < $1.path }
+            progress.estimatedTotalDirectories = max(1, unique.count)
+                
+            guard !unique.isEmpty else {
+                self.statusSubject.send("No paths to index")
+                return
+            }
+            
             if !NativeIndexer.shared.index(roots: unique, depth: -1, includeHidden: includeHidden) {
                 for root in unique {
-                    self.indexRecursively(root, includeHidden: includeHidden, excluded: excluded)
+                    self.indexRecursively(root, includeHidden: includeHidden, excluded: excluded, progress: &progress)
                 }
             } else {
+                progress.processedDirectories = max(progress.processedDirectories, progress.estimatedTotalDirectories)
+                self.publishProgress(&progress, status: "Indexing: native pass complete")
                 SharedIndexMap.shared.forceReload()
             }
-            self.isGlobalIndexing = false
+            progress.processedDirectories = max(progress.processedDirectories, progress.estimatedTotalDirectories)
+            self.publishProgress(&progress, status: "Indexing complete")
+            self.statusSubject.send("Indexing complete")
         }
     }
 
     public func runGlobalIndexingSync(roots: [URL], includeHidden: Bool = false) {
+        print("IndexingManager: runGlobalIndexingSync called with roots: \(roots.map { $0.path })")
         let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
         let unique = Array(Set(roots.map { $0.standardizedFileURL }))
             .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
             .sorted { $0.path < $1.path }
-        guard !unique.isEmpty else { return }
+        
+        print("IndexingManager: unique roots after expansion/exclusion: \(unique.map { $0.path })")
+        guard !unique.isEmpty else { 
+            print("IndexingManager: unique roots empty, returning")
+            return 
+        }
         if NativeIndexer.shared.index(roots: unique, depth: -1, includeHidden: includeHidden) {
+            print("IndexingManager: NativeIndexer success")
             SharedIndexMap.shared.forceReload()
             return
         }
+        print("IndexingManager: NativeIndexer failed or disabled, falling back to Swift indexer")
         for root in unique {
             indexRecursively(root, includeHidden: includeHidden, excluded: excluded)
         }
@@ -128,7 +193,17 @@ public final class IndexingManager {
     }
 
     private func indexRecursively(_ root: URL, includeHidden: Bool, excluded: [String]) {
+        var progress = ProgressState(
+            processedDirectories: 0,
+            estimatedTotalDirectories: 1,
+            lastPublishedFraction: 0
+        )
+        indexRecursively(root, includeHidden: includeHidden, excluded: excluded, progress: &progress)
+    }
+
+    private func indexRecursively(_ root: URL, includeHidden: Bool, excluded: [String], progress: inout ProgressState) {
         var stack: [URL] = [root]
+        progress.estimatedTotalDirectories = max(progress.estimatedTotalDirectories, 1)
         let resourceKeys: [URLResourceKey] = [
             .isDirectoryKey,
             .isHiddenKey,
@@ -140,22 +215,21 @@ public final class IndexingManager {
             : [.skipsHiddenFiles, .skipsPackageDescendants]
         
         while let dir = stack.popLast() {
+            progress.processedDirectories += 1
+            publishProgress(&progress, status: "Indexing: \(dir.lastPathComponent)")
+            print("IndexingManager: popping \(dir.path) from stack")
             if IndexingPaths.isExcluded(dir.path, excluded: excluded) {
+                print("IndexingManager: \(dir.path) is excluded, skipping")
                 continue
             }
-            let path = dir.path
-            if let mtime = directoryMTime(dir),
-               !MetadataIndex.shared.isDirty(path),
-               let state = MetadataIndex.shared.directoryState(path: path),
-               abs(state.mtime - mtime) < 0.001 {
-                continue
-            }
+            let _ = dir.path
             
             let urls = (try? fileManager.contentsOfDirectory(
                 at: dir,
                 includingPropertiesForKeys: resourceKeys,
                 options: options
             )) ?? []
+            print("IndexingManager: found \(urls.count) items in \(dir.path)")
             
             var entries: [MetadataIndex.IndexedEntry] = []
             entries.reserveCapacity(urls.count)
@@ -183,6 +257,7 @@ public final class IndexingManager {
                 entries.append(entry)
                 if isDir {
                     stack.append(fileURL)
+                    progress.estimatedTotalDirectories += 1
                 }
             }
 
@@ -190,6 +265,21 @@ public final class IndexingManager {
                 MetadataIndex.shared.replaceChildren(parentPath: dir.path, entries: entries, directoryMTime: mtime)
             }
         }
+    }
+
+    private func publishProgress(_ state: inout ProgressState, status: String) {
+        let total = max(state.estimatedTotalDirectories, 1)
+        let rawFraction = Double(state.processedDirectories) / Double(total)
+        let clampedFraction = min(1.0, max(rawFraction, state.lastPublishedFraction))
+        state.lastPublishedFraction = clampedFraction
+        progressSubject.send(
+            IndexingProgressSnapshot(
+                fractionCompleted: clampedFraction,
+                completedDirectories: state.processedDirectories,
+                estimatedTotalDirectories: total
+            )
+        )
+        statusSubject.send(status)
     }
     
     private func directoryMTime(_ url: URL) -> TimeInterval? {

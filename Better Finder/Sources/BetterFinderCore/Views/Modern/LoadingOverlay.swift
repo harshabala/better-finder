@@ -51,22 +51,15 @@ class LoadingOverlay: NSView {
     }
     
     func show() {
+        if !isHidden && alphaValue >= 1.0 { return }
         isHidden = false
+        alphaValue = 1.0
         progressIndicator.startAnimation(nil)
-        
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = DesignSystem.Animation.fast
-            animator().alphaValue = 1.0
-        }
     }
     
     func hide() {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = DesignSystem.Animation.fast
-            animator().alphaValue = 0.0
-        } completionHandler: { [weak self] in
-            self?.isHidden = true
-            self?.progressIndicator.stopAnimation(nil)
-        }
+        alphaValue = 0.0
+        isHidden = true
+        progressIndicator.stopAnimation(nil)
     }
 }

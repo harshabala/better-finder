@@ -115,3 +115,10 @@ public struct FontToken {
         return NSFont.systemFont(ofSize: size, weight: weight)
     }
 }
+// MARK: - Utilities
+public extension NSColor {
+    func toFloat4() -> SIMD4<Float> {
+        let color = usingColorSpace(.deviceRGB) ?? self
+        return SIMD4<Float>(Float(color.redComponent), Float(color.greenComponent), Float(color.blueComponent), Float(color.alphaComponent))
+    }
+}

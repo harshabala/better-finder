@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import SQLite3
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -19,10 +20,30 @@ final class MetadataIndex {
 
     private let queue = DispatchQueue(label: "BetterFinder.MetadataIndex")
     private var db: OpaquePointer?
+    private var dbPath: String?
     private var dirtyDirectories = Set<String>()
+    private var writeOperationCount = 0
+    private let walCheckpointInterval = 64
+    private let walHardLimitBytes: UInt64 = 512 * 1024 * 1024
 
     private init() {
         queue.sync {
+            openDatabase()
+            createTables()
+        }
+    }
+    
+    // For testing
+    func reopen(at path: String? = nil) {
+        queue.sync {
+            if db != nil {
+                maybeCheckpointWal(forceTruncate: true)
+                sqlite3_close(db)
+                db = nil
+            }
+            if let path = path {
+                setenv("BF_INDEX_DB_PATH", path, 1)
+            }
             openDatabase()
             createTables()
         }
@@ -40,14 +61,34 @@ final class MetadataIndex {
         }
     }
 
-    func isDirty(_ path: String) -> Bool {
+    func reset() {
         queue.sync {
+            execute("DELETE FROM directories;")
+            execute("DELETE FROM files;")
+            execute("DELETE FROM files_fts;")
+            maybeCheckpointWal(afterWrite: true, forceTruncate: true)
+            dirtyDirectories.removeAll()
+        }
+    }
+
+    func isDirty(_ path: String) -> Bool {
+        let path = IndexingPaths.normalize(path)
+        return queue.sync {
             dirtyDirectories.contains(path)
         }
     }
 
+
+    func wait() {
+        queue.sync { }
+    }
+
+
+
+
     func directoryState(path: String) -> (mtime: TimeInterval, lastScan: TimeInterval)? {
-        queue.sync {
+        let path = IndexingPaths.normalize(path)
+        return queue.sync {
             guard db != nil else { return nil }
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
@@ -62,6 +103,7 @@ final class MetadataIndex {
     }
 
     func listChildren(parentPath: String, includeHidden: Bool) -> [FileMetadata] {
+        let parentPath = IndexingPaths.normalize(parentPath)
         if let shared = SharedIndexMap.shared.entries(in: parentPath, includeHidden: includeHidden) {
             return shared
         }
@@ -127,7 +169,7 @@ final class MetadataIndex {
             let sql = """
             SELECT path, name, is_dir, is_hidden
             FROM files
-            WHERE path LIKE ? ESCAPE '\\\\'
+            WHERE path LIKE ? ESCAPE '\\'
             ORDER BY name COLLATE NOCASE ASC
             LIMIT ?;
             """
@@ -156,13 +198,12 @@ final class MetadataIndex {
     }
 
     func searchDescendants(parentPath: String, query: String, includeHidden: Bool, limit: Int = 200) -> [FileMetadata] {
+        let parentPath = IndexingPaths.normalize(parentPath)
         if let shared = SharedIndexMap.shared.searchDescendants(parent: parentPath, query: query, includeHidden: includeHidden, limit: limit) {
             return shared
         }
-        var base = parentPath
-        if base.count > 1 && base.hasSuffix("/") {
-            base.removeLast()
-        }
+        let base = parentPath
+
         let escapedBase = base
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
@@ -182,7 +223,7 @@ final class MetadataIndex {
             let sql = """
             SELECT path, name, is_dir, is_hidden
             FROM files
-            WHERE path LIKE ? ESCAPE '\\\\' AND name LIKE ? ESCAPE '\\\\'
+            WHERE path LIKE ? ESCAPE '\\' AND name LIKE ? ESCAPE '\\'
             ORDER BY name COLLATE NOCASE ASC
             LIMIT ?;
             """
@@ -212,11 +253,14 @@ final class MetadataIndex {
     }
 
     func replaceChildren(parentPath: String, items: [FileMetadata], directoryMTime: TimeInterval) {
+        let parentPath = IndexingPaths.normalize(parentPath)
         let entries = items.map { item in
-            let ext = URL(fileURLWithPath: item.url.path).pathExtension
+            let path = IndexingPaths.normalize(item.url.path)
+            let ext = URL(fileURLWithPath: path).pathExtension
             return IndexedEntry(
-                path: item.url.path,
+                path: path,
                 parent: parentPath,
+
                 name: item.name,
                 extension_: ext,
                 isDirectory: item.isDirectory,
@@ -229,19 +273,62 @@ final class MetadataIndex {
     }
 
     func replaceChildren(parentPath: String, entries: [IndexedEntry], directoryMTime: TimeInterval) {
+        let parentPath = IndexingPaths.normalize(parentPath)
+        let normalizedEntries = entries.map { entry in
+            IndexedEntry(
+                path: IndexingPaths.normalize(entry.path),
+                parent: parentPath,
+                name: entry.name,
+                extension_: entry.extension_,
+                isDirectory: entry.isDirectory,
+                isHidden: entry.isHidden,
+                size: entry.size,
+                mtime: entry.mtime
+            )
+        }
         queue.async {
             guard self.db != nil else { return }
-            self.execute("BEGIN TRANSACTION;")
-            self.deleteChildren(parentPath: parentPath)
-            self.upsertDirectoryState(path: parentPath, mtime: directoryMTime)
-            self.upsertEntries(entries)
-            self.execute("COMMIT;")
-            self.dirtyDirectories.remove(parentPath)
+            
+            var success = false
+            var retries = 0
+            while !success && retries < 5 {
+                if self.execute("BEGIN IMMEDIATE TRANSACTION;") == SQLITE_OK {
+                    self.deleteChildren(parentPath: parentPath)
+                    self.upsertDirectoryState(path: parentPath, mtime: directoryMTime)
+                    self.upsertEntries(normalizedEntries)
+                    
+                    if self.execute("COMMIT;") == SQLITE_OK {
+                        success = true
+                        self.dirtyDirectories.remove(parentPath)
+                    } else {
+                         _ = self.execute("ROLLBACK;")
+                    }
+                } else {
+                    DebugLogger.shared.log("MetadataIndex: Busy/Locked, retrying \(retries + 1)/5")
+                    Thread.sleep(forTimeInterval: 0.1 * Double(retries + 1))
+                }
+                retries += 1
+            }
+            if !success {
+                let msg = "MetadataIndex: Failed to update children for \(parentPath) after retries"
+                DebugLogger.shared.log(msg)
+                print(msg)
+                DispatchQueue.main.async {
+                    let alert = NSAlert()
+                    alert.messageText = "Indexing Error"
+                    alert.informativeText = "The application couldn't write to the index due to a database lock. Please restart the app if this persists.\nPath: \(parentPath)"
+                    alert.alertStyle = .critical
+                    alert.runModal()
+                }
+            }
         }
     }
 
+
     func searchByName(in directory: String, query: String, limit: Int = 200) -> [FileMetadata] {
+        let directory = IndexingPaths.normalize(directory)
         let escaped = query
+
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_")
@@ -254,7 +341,7 @@ final class MetadataIndex {
             let sql = """
             SELECT path, name, is_dir, is_hidden
             FROM files
-            WHERE parent = ? AND name LIKE ? ESCAPE '\\\\'
+            WHERE parent = ? AND name LIKE ? ESCAPE '\\'
             ORDER BY name COLLATE NOCASE ASC
             LIMIT ?;
             """
@@ -290,27 +377,39 @@ final class MetadataIndex {
             .replacingOccurrences(of: "_", with: "\\_")
         let likeQuery = "%\(escaped)%"
         return queue.sync {
-            guard db != nil else { return [] }
+            guard let db = db else { return [] }
             var results: [FileMetadata] = []
             var statement: OpaquePointer?
             defer { sqlite3_finalize(statement) }
-            let sql = """
-            SELECT path, name, is_dir, is_hidden
-            FROM files
-            WHERE name LIKE ? ESCAPE '\\\\'
-            ORDER BY name COLLATE NOCASE ASC
-            LIMIT ?;
-            """
+            let sql: String
+            if query.isEmpty {
+                sql = "SELECT path, name, is_dir, is_hidden FROM files ORDER BY name COLLATE NOCASE ASC LIMIT ?;"
+            } else {
+                sql = """
+                SELECT path, name, is_dir, is_hidden
+                FROM files
+                WHERE name LIKE ? ESCAPE '\\'
+                ORDER BY name COLLATE NOCASE ASC
+                LIMIT ?;
+                """
+            }
+            
             guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
-            sqlite3_bind_text(statement, 1, (likeQuery as NSString).utf8String, -1, sqliteTransient)
-            sqlite3_bind_int(statement, 2, Int32(limit))
+            
+            if query.isEmpty {
+                sqlite3_bind_int(statement, 1, Int32(limit))
+            } else {
+                sqlite3_bind_text(statement, 1, (likeQuery as NSString).utf8String, -1, sqliteTransient)
+                sqlite3_bind_int(statement, 2, Int32(limit))
+            }
+
 
             while sqlite3_step(statement) == SQLITE_ROW {
                 let path = String(cString: sqlite3_column_text(statement, 0))
                 let name = String(cString: sqlite3_column_text(statement, 1))
                 let isDir = sqlite3_column_int(statement, 2) == 1
                 let isHidden = sqlite3_column_int(statement, 3) == 1
-
+                
                 let url = URL(fileURLWithPath: path)
                 if let metadata = MetadataHotCache.shared.metadata(
                     for: url,
@@ -322,18 +421,37 @@ final class MetadataIndex {
                 }
             }
             return results
+
         }
     }
 
     // MARK: - Private
     private func openDatabase() {
-        let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        guard let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true) else { return }
-        try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
-        let dbURL = appDir.appendingPathComponent("metadata-index.sqlite")
+        let dbPath: String
+        if let _ = getenv("BF_TEST_DB_IN_MEMORY") {
+            dbPath = ":memory:"
+        } else if let envPath = getenv("BF_INDEX_DB_PATH") {
+            dbPath = String(cString: envPath)
+        } else {
+            let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            guard let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true) else { return }
+            try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+            dbPath = appDir.appendingPathComponent("metadata-index.sqlite").path
+        }
 
-        if sqlite3_open(dbURL.path, &db) != SQLITE_OK {
+        self.dbPath = dbPath
+        if sqlite3_open(dbPath, &db) != SQLITE_OK {
             db = nil
+            print("MetadataIndex: openDatabase failed for \(dbPath)")
+        } else {
+            print("MetadataIndex: openDatabase success for \(dbPath), db handle: \(db!)")
+            // Enable WAL mode for better concurrency (only for file-based DBs)
+            if dbPath != ":memory:" {
+                execute("PRAGMA journal_mode = WAL;")
+                execute("PRAGMA busy_timeout = 5000;")
+                // Limit WAL to ~64MB to trigger faster checkpoints if autorelease fails
+                execute("PRAGMA journal_size_limit = 67108864;")
+            }
         }
     }
 
@@ -424,13 +542,22 @@ final class MetadataIndex {
         }
     }
 
-    private func execute(_ sql: String) {
-        guard db != nil else { return }
-        var error: UnsafeMutablePointer<Int8>?
-        sqlite3_exec(db, sql, nil, nil, &error)
-        if error != nil {
-            sqlite3_free(error)
+    @discardableResult
+    private func execute(_ sql: String) -> Int32 {
+        guard let db = db else { 
+            print("MetadataIndex: execute failed - db is nil")
+            return SQLITE_ERROR
         }
+        var error: UnsafeMutablePointer<Int8>?
+        let result = sqlite3_exec(db, sql, nil, nil, &error)
+        if result != SQLITE_OK {
+            let msg = error != nil ? String(cString: error!) : "unknown error"
+            if result != SQLITE_BUSY && result != SQLITE_LOCKED {
+                print("MetadataIndex: SQL error executing \(sql): \(msg)")
+            }
+            if error != nil { sqlite3_free(error) }
+        }
+        return result
     }
 
     private func deleteChildren(parentPath: String) {
@@ -458,7 +585,11 @@ final class MetadataIndex {
     }
 
     private func upsertEntries(_ items: [IndexedEntry]) {
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else { 
+            print("MetadataIndex: upsertEntries called with empty list")
+            return 
+        }
+        print("MetadataIndex: upserting \(items.count) entries")
         let sql = """
         INSERT INTO files (path, parent, name, extension, is_dir, is_hidden, size, mtime)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -472,7 +603,12 @@ final class MetadataIndex {
             mtime=excluded.mtime;
         """
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return }
+        let preRes = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
+        if preRes != SQLITE_OK {
+            let msg = String(cString: sqlite3_errmsg(db))
+            print("MetadataIndex: upsert prepare failed: \(msg) (\(preRes))")
+            return
+        }
         defer { sqlite3_finalize(statement) }
 
         for item in items {
@@ -484,9 +620,15 @@ final class MetadataIndex {
             sqlite3_bind_int(statement, 6, item.isHidden ? 1 : 0)
             sqlite3_bind_int64(statement, 7, item.size)
             sqlite3_bind_double(statement, 8, item.mtime)
-            sqlite3_step(statement)
+            
+            let res = sqlite3_step(statement)
+            if res != SQLITE_DONE {
+                print("MetadataIndex: upsert step failed for \(item.path): \(res)")
+            }
             sqlite3_reset(statement)
         }
+        print("MetadataIndex: upserted \(items.count) entries successfully")
+        maybeCheckpointWal(afterWrite: true)
     }
 
     // MARK: - FTS Search
@@ -536,6 +678,28 @@ final class MetadataIndex {
                 }
             }
             return results
+        }
+    }
+    private func maybeCheckpointWal(afterWrite: Bool = false, forceTruncate: Bool = false) {
+        if forceTruncate {
+            execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            return
+        }
+        if afterWrite {
+            writeOperationCount += 1
+            if writeOperationCount >= walCheckpointInterval {
+                writeOperationCount = 0
+                // If WAL is huge (over hard limit), force TRUNCATE to reclaim disk space immediately
+                if let dbPath = self.dbPath, 
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: dbPath + "-wal"),
+                   let size = attrs[.size] as? UInt64, 
+                   size > walHardLimitBytes {
+                     print("MetadataIndex: WAL size \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) exceeds limit, forcing TRUNCATE")
+                     execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                } else {
+                     execute("PRAGMA wal_checkpoint(PASSIVE);")
+                }
+            }
         }
     }
 }

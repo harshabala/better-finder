@@ -20,6 +20,7 @@ public actor AsyncFileManager {
             cache.removeValue(forKey: key)
             cacheDates.removeValue(forKey: key)
         }
+        MetadataIndex.shared.markDirty(path)
     }
 
     public func invalidateAllCache() {
@@ -34,6 +35,7 @@ public actor AsyncFileManager {
         showHidden: Bool = false
     ) -> AsyncThrowingStream<[FileMetadata], Error> {
         
+        DebugLogger.shared.log("AsyncFileManager: contentsOfDirectory request for \(url.path)")
         return AsyncThrowingStream { continuation in
             let task = Task {
                 let key = cacheKey(url: url, showHidden: showHidden, flattened: false)
@@ -41,18 +43,23 @@ public actor AsyncFileManager {
                    let cachedDate = cacheDates[key],
                    Date().timeIntervalSince(cachedDate) < cacheTTL {
                     continuation.yield(sortBatch(cached, by: sort))
+                    continuation.finish()
+                    return
                 }
                 
                 let directoryPath = url.path
-                if let mtime = directoryMTime(url),
-                   !MetadataIndex.shared.isDirty(directoryPath),
-                   let state = MetadataIndex.shared.directoryState(path: directoryPath),
-                   abs(state.mtime - mtime) < 0.001 {
-                    let indexed = MetadataIndex.shared.listChildren(parentPath: directoryPath, includeHidden: showHidden)
-                    if !indexed.isEmpty {
-                        continuation.yield(sortBatch(indexed, by: sort))
-                        continuation.finish()
-                        return
+                let isIndexingActive = IndexingManager.shared.isIndexingSubject.value
+                if !isIndexingActive {
+                    if let mtime = directoryMTime(url),
+                       !MetadataIndex.shared.isDirty(directoryPath),
+                       let state = MetadataIndex.shared.directoryState(path: directoryPath),
+                       abs(state.mtime - mtime) < 0.001 {
+                        let indexed = MetadataIndex.shared.listChildren(parentPath: directoryPath, includeHidden: showHidden)
+                        if !indexed.isEmpty {
+                            continuation.yield(sortBatch(indexed, by: sort))
+                            continuation.finish()
+                            return
+                        }
                     }
                 }
                 
@@ -69,27 +76,45 @@ public actor AsyncFileManager {
                     : [.skipsHiddenFiles, .skipsPackageDescendants]
                 
                 do {
-                    let urls = try fileManager.contentsOfDirectory(
+                    // Stream entries instead of materializing a full URL array first.
+                    // This keeps launch-time memory bounded and lets the first files paint quickly.
+                    let enumerationOptions: FileManager.DirectoryEnumerationOptions = options.union([.skipsSubdirectoryDescendants])
+                    guard let enumerator = fileManager.enumerator(
                         at: url,
                         includingPropertiesForKeys: resourceKeys,
-                        options: options
-                    )
-                    
+                        options: enumerationOptions,
+                        errorHandler: { failingURL, error in
+                            DebugLogger.shared.log("AsyncFileManager: Enumerator error at \(failingURL.path): \(error)")
+                            return true
+                        }
+                    ) else {
+                        throw NSError(
+                            domain: NSCocoaErrorDomain,
+                            code: NSFileReadUnknownError,
+                            userInfo: [NSURLErrorKey: url]
+                        )
+                    }
+
                     var batch: [FileMetadata] = []
                     var allFiles: [FileMetadata] = []
                     let batchSize = 100
+                    let firstBatchSize = 20
+                    var emittedFirstBatch = false
                     
-                    for fileURL in urls {
+                    while let fileURL = enumerator.nextObject() as? URL {
                         if Task.isCancelled { break }
                         
                         let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
                         if let metadata = MetadataHotCache.shared.metadata(for: fileURL, resourceValues: values) {
                             batch.append(metadata)
                             allFiles.append(metadata)
-                            
-                            if batch.count >= batchSize {
+
+                            let shouldEmitFirstBatch = !emittedFirstBatch && batch.count >= firstBatchSize
+                            let shouldEmitRegularBatch = emittedFirstBatch && batch.count >= batchSize
+                            if shouldEmitFirstBatch || shouldEmitRegularBatch {
                                 let sortedBatch = sortBatch(batch, by: sort)
                                 continuation.yield(sortedBatch)
+                                emittedFirstBatch = true
                                 batch.removeAll(keepingCapacity: true)
                                 await Task.yield()
                             }
@@ -104,19 +129,21 @@ public actor AsyncFileManager {
                     cache[key] = allFiles
                     cacheDates[key] = Date()
                     
-                    if let mtime = directoryMTime(url) {
+                    if !isIndexingActive, let mtime = directoryMTime(url) {
                         MetadataIndex.shared.replaceChildren(
                             parentPath: directoryPath,
                             items: allFiles,
                             directoryMTime: mtime
                         )
                     }
+                    
+                    DebugLogger.shared.log("AsyncFileManager: Finished loading \(directoryPath). Items: \(allFiles.count)")
+                    continuation.finish()
                 } catch {
+                    DebugLogger.shared.log("AsyncFileManager: Error loading \(directoryPath): \(error)")
                     continuation.finish(throwing: error)
                     return
                 }
-                
-                continuation.finish()
             }
             
             continuation.onTermination = { @Sendable _ in
@@ -133,6 +160,7 @@ public actor AsyncFileManager {
     ) -> AsyncThrowingStream<[FileMetadata], Error> {
         return AsyncThrowingStream { continuation in
             let task = Task {
+                let maxFlattenedResults = 20_000
                 let key = cacheKey(url: url, showHidden: showHidden, flattened: true)
                 if let cached = cache[key],
                    let cachedDate = cacheDates[key],
@@ -144,7 +172,8 @@ public actor AsyncFileManager {
                 
                 let indexed = MetadataIndex.shared.listDescendants(
                     parentPath: url.path,
-                    includeHidden: showHidden
+                    includeHidden: showHidden,
+                    limit: maxFlattenedResults
                 )
                 if !indexed.isEmpty {
                     let sorted = sortBatch(indexed, by: sort)
@@ -187,6 +216,7 @@ public actor AsyncFileManager {
                 
                 while let next = enumerator.nextObject() {
                     if Task.isCancelled { break }
+                    if allFiles.count >= maxFlattenedResults { break }
                     guard let fileURL = next as? URL else { continue }
                     let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
                     if let metadata = MetadataHotCache.shared.metadata(for: fileURL, resourceValues: values) {
@@ -216,7 +246,7 @@ public actor AsyncFileManager {
     }
     
     // Efficient Search using Enumerator
-    public func search(in directory: URL, query: String) async throws -> [FileMetadata] {
+    public func search(in directory: URL, query: String, includeHidden: Bool = false) async throws -> [FileMetadata] {
         if query.count >= 2 {
             let cached = MetadataIndex.shared.searchByName(in: directory.path, query: query)
             if !cached.isEmpty {
@@ -227,7 +257,9 @@ public actor AsyncFileManager {
             DispatchQueue.global(qos: .userInitiated).async {
                 var results: [FileMetadata] = []
                 let fileManager = FileManager.default
-                let options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
+                let options: FileManager.DirectoryEnumerationOptions = includeHidden
+                    ? [.skipsPackageDescendants]
+                    : [.skipsHiddenFiles, .skipsPackageDescendants]
                 
                 // Enumerator is much faster than manual recursion as it uses fts(3) or similar internally
                 guard let enumerator = fileManager.enumerator(
@@ -252,6 +284,57 @@ public actor AsyncFileManager {
                     }
                 }
                 continuation.resume(returning: results)
+            }
+        }
+    }
+    
+    /// Fuzzy search with scoring - returns results sorted by match quality
+    public func fuzzySearch(in directory: URL, query: String, includeHidden: Bool = false) async throws -> [FileMetadata] {
+        // First try cache
+        if query.count >= 2 {
+            let cached = MetadataIndex.shared.searchByName(in: directory.path, query: query)
+            if !cached.isEmpty {
+                let filtered = FuzzyMatcher.filter(items: cached, query: query, keyPath: \.name)
+                return filtered.map { $0.item }
+            }
+        }
+        
+        // Fall back to enumeration with fuzzy matching
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var candidates: [FileMetadata] = []
+                let fileManager = FileManager.default
+                let options: FileManager.DirectoryEnumerationOptions = includeHidden
+                    ? [.skipsPackageDescendants]
+                    : [.skipsHiddenFiles, .skipsPackageDescendants]
+                
+                guard let enumerator = fileManager.enumerator(
+                    at: directory,
+                    includingPropertiesForKeys: [],
+                    options: options
+                ) else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                
+                for case let fileURL as URL in enumerator {
+                    let name = fileURL.lastPathComponent
+                    let matchResult = FuzzyMatcher.match(query: query, target: name)
+                    
+                    if matchResult.isMatch {
+                        if let metadata = MetadataHotCache.shared.metadata(for: fileURL) {
+                            candidates.append(metadata)
+                        }
+                    }
+                    
+                    if enumerator.level > 10 {
+                        enumerator.skipDescendants()
+                    }
+                }
+                
+                // Sort by fuzzy score
+                let sorted = FuzzyMatcher.filter(items: candidates, query: query, keyPath: \.name)
+                continuation.resume(returning: sorted.map { $0.item })
             }
         }
     }

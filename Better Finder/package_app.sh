@@ -1,17 +1,21 @@
 #!/bin/bash
 set -e
+set -x
 
 APP_NAME="Better Finder"
 ICON_SOURCE="Sources/BetterFinderCore/App/AppIcon.png"
+STAGING_DIR="$(mktemp -d /tmp/betterfinder-package.XXXXXX)"
+APP_BUNDLE="$STAGING_DIR/$APP_NAME.app"
+
+cleanup() {
+  rm -rf "$STAGING_DIR" "BetterFinder.iconset"
+}
+trap cleanup EXIT
+export COPYFILE_DISABLE=1
 
 echo "🚀 Building $APP_NAME for Release (optimized for Apple Silicon)..."
 
 build_env() {
-  SWIFTPM_DISABLE_SANDBOX=1 \
-  SWIFTPM_CACHE_PATH=/tmp/swiftpm-cache \
-  SWIFTPM_CONFIG_PATH=/tmp/swiftpm-config \
-  CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache \
-  SWIFT_BUILD_PATH=/tmp/betterfinder-build \
   "$@"
 }
 
@@ -22,10 +26,15 @@ build_env swift build -c release --product BetterFinderIndexerCPP >/dev/null
 
 BIN_CANDIDATES=(
   "$BUILD_DIR"
-  "/tmp/betterfinder-build/release"
   "$PWD/.build/arm64-apple-macosx/release"
-  "$PWD/.build/release"
+  "$PWD/.build/x86_64-apple-macosx/release"
 )
+
+# Debug: Print where we are looking
+echo "🔎 Looking for binaries in:"
+for dir in "${BIN_CANDIDATES[@]}"; do
+    echo "   - $dir"
+done
 
 APP_BIN=""
 INDEXER_BIN=""
@@ -49,28 +58,38 @@ if [ -z "$APP_BIN" ]; then
 fi
 
 echo "📦 Creating App Bundle Structure..."
-rm -rf "$APP_NAME.app"
-mkdir -p "$APP_NAME.app/Contents/MacOS"
-mkdir -p "$APP_NAME.app/Contents/Resources"
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS"
+mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 echo "📄 Creating Info.plist..."
-cat > "$APP_NAME.app/Contents/Info.plist" <<EOF
+cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>BetterFinder</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
     <key>CFBundleIdentifier</key>
     <string>com.betterfinder.app</string>
     <key>CFBundleName</key>
     <string>$APP_NAME</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>1.3</string>
     <key>CFBundleVersion</key>
     <string>7</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
@@ -78,13 +97,39 @@ cat > "$APP_NAME.app/Contents/Info.plist" <<EOF
 EOF
 
 echo "📥 Copying Executable..."
-cp "$APP_BIN" "$APP_NAME.app/Contents/MacOS/"
+cp "$APP_BIN" "$APP_BUNDLE/Contents/MacOS/"
 if [ -n "$INDEXER_BIN" ] && [ -f "$INDEXER_BIN" ]; then
-    cp "$INDEXER_BIN" "$APP_NAME.app/Contents/MacOS/"
+    cp "$INDEXER_BIN" "$APP_BUNDLE/Contents/MacOS/"
 fi
 if [ -n "$CPP_BIN" ] && [ -f "$CPP_BIN" ]; then
-    cp "$CPP_BIN" "$APP_NAME.app/Contents/MacOS/"
+    cp "$CPP_BIN" "$APP_BUNDLE/Contents/MacOS/"
 fi
+
+# ------------------------------------------------------------------
+# CRITICAL FIX: Application Resource Copying (Simulating SwiftPM Bundle)
+# ------------------------------------------------------------------
+# SwiftPM builds static executables but puts resources (like Metal libraries)
+# in separate .bundle directories next to the executable.
+# We MUST copy these into the App Bundle for Bundle.module to find them.
+
+echo "📦 Copying SwiftPM Resource Bundles..."
+# Get the directory where the binary was found
+BIN_DIR=$(dirname "$APP_BIN")
+echo "   Source: $BIN_DIR"
+
+# 1. Copy all .bundle directories (e.g. BetterFinder_BetterFinderCore.bundle)
+find "$BIN_DIR" -maxdepth 1 -name "*.bundle" -print0 | while IFS= read -r -d '' bundle; do
+    echo "   - Found resource bundle: $(basename "$bundle")"
+    ditto --noextattr --norsrc "$bundle" "$APP_BUNDLE/Contents/Resources/$(basename "$bundle")"
+done
+
+# 2. ALSO copy the Shaders.metal manually if needed? 
+# No, SwiftPM compiles them into default.metallib inside the bundle.
+# But we should double check if a loose .metallib exists.
+find "$BIN_DIR" -maxdepth 1 -name "*.metallib" -print0 | while IFS= read -r -d '' lib; do
+    echo "   - Found metal lib: $(basename "$lib")"
+    cp "$lib" "$APP_BUNDLE/Contents/Resources/"
+done
 
 echo "🎨 Processing Icon..."
 
@@ -106,23 +151,31 @@ if file "$ICON_SOURCE" | grep -qE 'PNG|JPEG|image'; then
     # Try to clean up iconset images before converting to icns
     xattr -cr BetterFinder.iconset
 
-    if iconutil -c icns BetterFinder.iconset -o "$APP_NAME.app/Contents/Resources/AppIcon.icns"; then
+    if iconutil -c icns BetterFinder.iconset -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"; then
         echo "✅ Generated AppIcon.icns"
     else
         echo "⚠️ Failed to generate icns, using png fallback"
-        cp "$ICON_SOURCE" "$APP_NAME.app/Contents/Resources/AppIcon.png"
+        cp "$ICON_SOURCE" "$APP_BUNDLE/Contents/Resources/AppIcon.png"
     fi
     rm -rf BetterFinder.iconset
 else
     echo "⚠️ Icon source is NOT a valid image (likely the WebM video you uploaded)."
-    touch "$APP_NAME.app/Contents/Resources/AppIcon.png"
+    touch "$APP_BUNDLE/Contents/Resources/AppIcon.png"
 fi
 
 echo "🧹 Sanitizing Bundle..."
-xattr -cr "$APP_NAME.app"
+find "$APP_BUNDLE" -name ".DS_Store" -delete
+xattr -cr "$APP_BUNDLE" || true
+xattr -r -d com.apple.FinderInfo "$APP_BUNDLE" 2>/dev/null || true
+xattr -r -d com.apple.fileprovider.fpfs#P "$APP_BUNDLE" 2>/dev/null || true
 
 echo "🔐 Signing App Bundle..."
-codesign --force --deep --sign - "$APP_NAME.app"
+codesign --force --deep --sign - "$APP_BUNDLE"
+
+echo "📤 Exporting Bundle..."
+rm -rf "$APP_NAME.app"
+ditto "$APP_BUNDLE" "$APP_NAME.app"
+xattr -cr "$APP_NAME.app" || true
 
 echo "✅ Optimization & Packaging Complete!"
 echo "✨ Open '$APP_NAME.app'."

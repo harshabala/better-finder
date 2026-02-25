@@ -17,6 +17,10 @@ final class ModernFileListView: NSView {
     private var baseDirectory: URL?
     private var displayMode: FileListDisplayMode = .list
     private var headerHeightConstraint: NSLayoutConstraint?
+    private var isApplyingLayout = false
+    private var pendingLayoutInvalidation = false
+    private var lastLayoutWidth: CGFloat = -1
+    private var lastLayoutMode: FileListDisplayMode = .list
 
     private var sortDescriptor: NSSortDescriptor? = NSSortDescriptor(
         key: "name",
@@ -87,29 +91,72 @@ final class ModernFileListView: NSView {
 
     override func layout() {
         super.layout()
-        let width = bounds.width
+        guard !isApplyingLayout else { return }
+        isApplyingLayout = true
+        defer { isApplyingLayout = false }
+
+        let width = sanitizedDimension(
+            bounds.width,
+            fallback: scrollView.contentSize.width,
+            upperBound: 16_384
+        )
+        let widthChanged = abs(width - lastLayoutWidth) >= 1
+        let modeChanged = displayMode != lastLayoutMode
+        guard widthChanged || modeChanged else { return }
+        lastLayoutWidth = width
+        lastLayoutMode = displayMode
+
+        var didChangeItemSize = false
         switch displayMode {
         case .list, .columns:
-            let itemHeight = DesignSystem.Layout.rowHeight
+            let itemHeight = sanitizedDimension(
+                DesignSystem.Layout.rowHeight,
+                fallback: 44,
+                upperBound: 1_024
+            )
             collectionLayout.minimumLineSpacing = 2
             collectionLayout.minimumInteritemSpacing = 0
             collectionLayout.sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-            collectionLayout.itemSize = NSSize(width: width, height: itemHeight)
+            didChangeItemSize = applyLayoutItemSize(width: width, height: itemHeight)
         case .grid:
             let inset: CGFloat = 16
             let spacing: CGFloat = 16
-            let targetWidth: CGFloat = 140
-            let available = max(0, width - inset * 2)
+            let targetWidth = min(
+                512,
+                max(
+                    48,
+                    sanitizedDimension(
+                        SettingsManager.shared.gridIconSize,
+                        fallback: 140,
+                        upperBound: 512
+                    )
+                )
+            )
+            let available = sanitizedDimension(
+                width - inset * 2,
+                fallback: width,
+                upperBound: 16_384
+            )
             let columns = max(1, Int((available + spacing) / (targetWidth + spacing)))
-            let actualWidth = (available - CGFloat(columns - 1) * spacing) / CGFloat(columns)
-            let itemHeight = actualWidth + 28
+            let usedSpacing = CGFloat(columns - 1) * spacing
+            let actualWidth = sanitizedDimension(
+                (available - usedSpacing) / CGFloat(columns),
+                fallback: targetWidth,
+                upperBound: 1_024
+            )
+            let itemHeight = sanitizedDimension(
+                actualWidth + 28,
+                fallback: 64,
+                upperBound: 2_048
+            )
             collectionLayout.minimumLineSpacing = spacing
             collectionLayout.minimumInteritemSpacing = spacing
             collectionLayout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
-            collectionLayout.itemSize = NSSize(width: actualWidth, height: itemHeight)
+            didChangeItemSize = applyLayoutItemSize(width: actualWidth, height: itemHeight)
         }
-        headerView.needsLayout = true
-        collectionView.collectionViewLayout?.invalidateLayout()
+        if didChangeItemSize {
+            requestLayoutInvalidation()
+        }
     }
 
     // MARK: - Public API
@@ -130,6 +177,7 @@ final class ModernFileListView: NSView {
         headerView.isHidden = (mode == .grid)
         headerHeightConstraint?.constant = (mode == .grid) ? 0 : 24
         needsLayout = true
+        requestLayoutInvalidation()
     }
 
     func selectedFile() -> FileMetadata? {
@@ -280,6 +328,8 @@ final class ModernFileListView: NSView {
         menu.addItem(withTitle: "Open", action: #selector(contextOpen), keyEquivalent: "")
         menu.addItem(withTitle: "Reveal in Finder", action: #selector(contextReveal), keyEquivalent: "")
         menu.addItem(withTitle: "Copy Path", action: #selector(contextCopyPath), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Tags...", action: #selector(contextEditTags), keyEquivalent: "")
         if file.isDirectory {
             menu.addItem(.separator())
             menu.addItem(withTitle: "Search in Folder", action: #selector(contextSearch), keyEquivalent: "")
@@ -317,6 +367,19 @@ final class ModernFileListView: NSView {
     @objc private func contextPinFlattened() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
         delegate?.fileList(self, pinFlattenedRoot: files[contextIndex])
+    }
+    
+    private var tagPopover: TagEditorPopover?
+    
+    @objc private func contextEditTags() {
+        guard contextIndex >= 0 && contextIndex < files.count else { return }
+        let file = files[contextIndex]
+        
+        let indexPath = IndexPath(item: contextIndex, section: 0)
+        guard let itemView = collectionView.item(at: indexPath)?.view else { return }
+        
+        tagPopover = TagEditorPopover()
+        tagPopover?.show(for: [file.url], relativeTo: itemView.bounds, of: itemView)
     }
 }
 
@@ -370,7 +433,26 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
     func collectionView(_ collectionView: NSCollectionView,
                         layout collectionViewLayout: NSCollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> NSSize {
-        NSSize(width: collectionView.bounds.width, height: DesignSystem.Layout.rowHeight)
+        switch displayMode {
+        case .grid:
+            let itemSize = collectionLayout.itemSize
+            let width = sanitizedDimension(itemSize.width, fallback: 120, upperBound: 1_024)
+            let height = sanitizedDimension(itemSize.height, fallback: 148, upperBound: 2_048)
+            return NSSize(width: width, height: height)
+        case .list, .columns:
+            let itemSize = collectionLayout.itemSize
+            let width = sanitizedDimension(
+                itemSize.width,
+                fallback: collectionView.bounds.width,
+                upperBound: 16_384
+            )
+            let height = sanitizedDimension(
+                itemSize.height,
+                fallback: DesignSystem.Layout.rowHeight,
+                upperBound: 1_024
+            )
+            return NSSize(width: width, height: height)
+        }
     }
 
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
@@ -406,6 +488,39 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
             "Modified: \(dateString)",
             "Path: \(file.url.path)"
         ].joined(separator: "\n")
+    }
+}
+
+private extension ModernFileListView {
+    func sanitizedDimension(_ value: CGFloat, fallback: CGFloat = 1, upperBound: CGFloat = 16_384) -> CGFloat {
+        let safeFallback = fallback.isFinite ? fallback : 1
+        let raw = value.isFinite ? value : safeFallback
+        let safe = raw.isFinite ? raw : 1
+        return min(upperBound, max(1, floor(safe)))
+    }
+
+    @discardableResult
+    func applyLayoutItemSize(width: CGFloat, height: CGFloat) -> Bool {
+        let safeWidth = sanitizedDimension(width, fallback: 1, upperBound: 16_384)
+        let safeHeight = sanitizedDimension(height, fallback: 1, upperBound: 2_048)
+        let safeSize = NSSize(width: safeWidth, height: safeHeight)
+        
+        let current = collectionLayout.itemSize
+        if abs(current.width - safeSize.width) > 0.1 || abs(current.height - safeSize.height) > 0.1 {
+            collectionLayout.itemSize = safeSize
+            return true
+        }
+        return false
+    }
+
+    func requestLayoutInvalidation() {
+        guard !pendingLayoutInvalidation else { return }
+        pendingLayoutInvalidation = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingLayoutInvalidation = false
+            self.collectionView.collectionViewLayout?.invalidateLayout()
+        }
     }
 }
 

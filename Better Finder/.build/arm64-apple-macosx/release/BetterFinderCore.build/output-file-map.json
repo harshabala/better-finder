@@ -10,6 +10,12 @@
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/AppDelegate.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/AppDelegate.dia"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/App/OnboardingWindowController.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/OnboardingWindowController.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/OnboardingWindowController~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/OnboardingWindowController.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/OnboardingWindowController.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Design/DesignSystem.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DesignSystem.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DesignSystem~partial.swiftmodule",
@@ -21,6 +27,12 @@
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/IconSystem~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/IconSystem.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/IconSystem.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Design/Spring.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/Spring.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/Spring~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/Spring.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/Spring.dia"
   },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/AppState.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/AppState.swift.o",
@@ -34,17 +46,47 @@
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/AsyncFileManager.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/AsyncFileManager.dia"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/DebugLogger.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DebugLogger.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DebugLogger~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DebugLogger.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DebugLogger.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/FileOperationHistory.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationHistory.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationHistory~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationHistory.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationHistory.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/FileOperationProgress.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationProgress.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationProgress~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationProgress.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileOperationProgress.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/FileSystemEventsMonitor.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileSystemEventsMonitor.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileSystemEventsMonitor~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileSystemEventsMonitor.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileSystemEventsMonitor.dia"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/FuzzyMatcher.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FuzzyMatcher.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FuzzyMatcher~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FuzzyMatcher.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FuzzyMatcher.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/GlobalSearchManager.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GlobalSearchManager.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GlobalSearchManager~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GlobalSearchManager.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GlobalSearchManager.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/HotkeyManager.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/HotkeyManager.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/HotkeyManager~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/HotkeyManager.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/HotkeyManager.dia"
   },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/IconManager.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/IconManager.swift.o",
@@ -82,6 +124,18 @@
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/NativeIndexer.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/NativeIndexer.dia"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/PermissionsManager.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/PermissionsManager.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/PermissionsManager~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/PermissionsManager.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/PermissionsManager.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/RecentLocationsManager.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/RecentLocationsManager.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/RecentLocationsManager~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/RecentLocationsManager.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/RecentLocationsManager.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/SecurityManager.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SecurityManager.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SecurityManager~partial.swiftmodule",
@@ -106,11 +160,23 @@
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SpotlightSearchManager.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SpotlightSearchManager.dia"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/TagsManager.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagsManager.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagsManager~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagsManager.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagsManager.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/ThumbnailManager.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ThumbnailManager.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ThumbnailManager~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ThumbnailManager.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ThumbnailManager.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/TrashManager.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TrashManager.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TrashManager~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TrashManager.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TrashManager.dia"
   },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Models/FileMetadata.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/FileMetadata.swift.o",
@@ -141,6 +207,24 @@
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/CommandPaletteWindowController~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/CommandPaletteWindowController.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/CommandPaletteWindowController.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/Components/TagEditorPopover.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagEditorPopover.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagEditorPopover~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagEditorPopover.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagEditorPopover.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/Components/TagPillView.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagPillView.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagPillView~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagPillView.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/TagPillView.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/GetInfoWindowController.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GetInfoWindowController.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GetInfoWindowController~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GetInfoWindowController.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GetInfoWindowController.dia"
   },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/GoToWindowController.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/GoToWindowController.swift.o",
@@ -177,6 +261,12 @@
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/MetalShellWindowController~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/MetalShellWindowController.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/MetalShellWindowController.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/Modern/ColumnViewFileListView.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ColumnViewFileListView.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ColumnViewFileListView~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ColumnViewFileListView.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ColumnViewFileListView.dia"
   },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/Modern/EmptyStateView.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/EmptyStateView.swift.o",
@@ -286,10 +376,22 @@
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/PreviewViewController.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/PreviewViewController.dia"
   },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/ProgressPanelController.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ProgressPanelController.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ProgressPanelController~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ProgressPanelController.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/ProgressPanelController.dia"
+  },
   "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/SettingsWindowController.swift": {
     "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SettingsWindowController.swift.o",
     "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SettingsWindowController~partial.swiftmodule",
     "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SettingsWindowController.swiftdeps",
     "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/SettingsWindowController.dia"
+  },
+  "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/DerivedSources/resource_bundle_accessor.swift": {
+    "object": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/resource_bundle_accessor.swift.o",
+    "swiftmodule": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/resource_bundle_accessor~partial.swiftmodule",
+    "swift-dependencies": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/resource_bundle_accessor.swiftdeps",
+    "diagnostics": "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/.build/arm64-apple-macosx/release/BetterFinderCore.build/resource_bundle_accessor.dia"
   }
 }

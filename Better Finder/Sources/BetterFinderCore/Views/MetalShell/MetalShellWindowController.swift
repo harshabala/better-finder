@@ -1,7 +1,7 @@
 import AppKit
 
 final class MetalShellWindowController: NSWindowController {
-    convenience init() {
+    static func makeOrNil() -> MetalShellWindowController? {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -15,8 +15,20 @@ final class MetalShellWindowController: NSWindowController {
         window.toolbarStyle = .unified
         window.backgroundColor = DesignSystem.Colors.background.nsColor
 
-        self.init(window: window)
-        let shellView = MetalShellView(frame: window.contentView?.bounds ?? .zero)
+        guard let shellView = MetalShellView.makeOrNil(frame: window.contentView?.bounds ?? .zero) else {
+            return nil
+        }
+
+        let controller = MetalShellWindowController(window: window)
         window.contentView = shellView
+        return controller
+    }
+
+    override init(window: NSWindow?) {
+        super.init(window: window)
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
     }
 }

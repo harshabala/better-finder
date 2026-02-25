@@ -1,6 +1,12 @@
 import AppKit
 import MetalKit
 
+enum MetalShellRendererError: Error {
+    case commandQueueUnavailable
+    case pipelineCreationFailed(Error)
+    case samplerCreationFailed
+}
+
 final class MetalShellRenderer: NSObject, MTKViewDelegate {
     struct Vertex {
         var position: SIMD2<Float>
@@ -59,12 +65,15 @@ final class MetalShellRenderer: NSObject, MTKViewDelegate {
     private var inspectorCards: [InspectorCard] = []
     private var currentDirectory: String = ""
 
-    init(device: MTLDevice, listRenderer: MetalListRenderer) {
+    init(device: MTLDevice, listRenderer: MetalListRenderer) throws {
         self.device = device
         self.listRenderer = listRenderer
-        self.commandQueue = device.makeCommandQueue()!
-        self.pipelineState = MetalShellRenderer.makePipeline(device: device)
-        self.samplerState = MetalShellRenderer.makeSampler(device: device)
+        guard let queue = device.makeCommandQueue() else {
+            throw MetalShellRendererError.commandQueueUnavailable
+        }
+        self.commandQueue = queue
+        self.pipelineState = try MetalShellRenderer.makePipeline(device: device)
+        self.samplerState = try MetalShellRenderer.makeSampler(device: device)
 
         let whiteDesc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm,
@@ -406,29 +415,37 @@ final class MetalShellRenderer: NSObject, MTKViewDelegate {
         vertices.append(Vertex(position: [x, y + h], texCoord: [u0, v1], color: color, clipRect: clip))
     }
 
-    private static func makePipeline(device: MTLDevice) -> MTLRenderPipelineState {
-        let library = try? device.makeLibrary(source: shaderSource, options: nil)
-        let pipeline = MTLRenderPipelineDescriptor()
-        pipeline.vertexFunction = library?.makeFunction(name: "vertex_main")
-        pipeline.fragmentFunction = library?.makeFunction(name: "fragment_main")
-        pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
-        pipeline.colorAttachments[0].isBlendingEnabled = true
-        pipeline.colorAttachments[0].rgbBlendOperation = .add
-        pipeline.colorAttachments[0].alphaBlendOperation = .add
-        pipeline.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-        pipeline.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
-        pipeline.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        pipeline.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        return try! device.makeRenderPipelineState(descriptor: pipeline)
+    private static func makePipeline(device: MTLDevice) throws -> MTLRenderPipelineState {
+        do {
+            let library = try device.makeLibrary(source: shaderSource, options: nil)
+            let pipeline = MTLRenderPipelineDescriptor()
+            pipeline.vertexFunction = library.makeFunction(name: "vertex_main")
+            pipeline.fragmentFunction = library.makeFunction(name: "fragment_main")
+            pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
+            pipeline.colorAttachments[0].isBlendingEnabled = true
+            pipeline.colorAttachments[0].rgbBlendOperation = .add
+            pipeline.colorAttachments[0].alphaBlendOperation = .add
+            pipeline.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+            pipeline.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
+            pipeline.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+            pipeline.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            return try device.makeRenderPipelineState(descriptor: pipeline)
+        } catch {
+            print("[MetalShellRenderer] Failed to create pipeline: \(error)")
+            throw MetalShellRendererError.pipelineCreationFailed(error)
+        }
     }
 
-    private static func makeSampler(device: MTLDevice) -> MTLSamplerState {
+    private static func makeSampler(device: MTLDevice) throws -> MTLSamplerState {
         let descriptor = MTLSamplerDescriptor()
         descriptor.minFilter = .linear
         descriptor.magFilter = .linear
         descriptor.sAddressMode = .clampToEdge
         descriptor.tAddressMode = .clampToEdge
-        return device.makeSamplerState(descriptor: descriptor)!
+        guard let sampler = device.makeSamplerState(descriptor: descriptor) else {
+            throw MetalShellRendererError.samplerCreationFailed
+        }
+        return sampler
     }
 
     private static let shaderSource = """
@@ -482,11 +499,4 @@ final class MetalShellRenderer: NSObject, MTKViewDelegate {
         return sample * in.color;
     }
     """
-}
-
-private extension NSColor {
-    func toFloat4() -> SIMD4<Float> {
-        let color = usingColorSpace(.deviceRGB) ?? self
-        return SIMD4<Float>(Float(color.redComponent), Float(color.greenComponent), Float(color.blueComponent), Float(color.alphaComponent))
-    }
 }

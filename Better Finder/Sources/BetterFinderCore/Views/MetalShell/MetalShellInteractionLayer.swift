@@ -149,6 +149,21 @@ final class MetalShellInteractionLayer {
         return false
     }
 
+    func hitTestList(point: CGPoint, layout: MetalShellRenderer.Layout) -> Int? {
+        guard layout.content.contains(point) else { return nil }
+        let local = CGPoint(x: point.x - layout.content.minX, y: point.y - layout.content.minY)
+        return listInteraction.hitTest(
+            point: local,
+            scrollOffset: scrollController.offset,
+            rowHeight: DesignSystem.Layout.rowHeight
+        )
+    }
+
+    func selectIndex(_ index: Int, modifiers: NSEvent.ModifierFlags) {
+        listInteraction.selectIndex(index, modifiers: modifiers)
+        onListSelectionChanged?(listInteraction.selectedIndices)
+    }
+
     private func sidebarIndex(at point: CGPoint, layout: MetalShellRenderer.Layout) -> Int? {
         let rowStart = layout.sidebar.minY + 34
         let rowHeight: CGFloat = 30

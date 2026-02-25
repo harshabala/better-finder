@@ -305,11 +305,34 @@ typedef unsigned int swift_uint4  __attribute__((__ext_vector_type__(4)));
 
 @class NSNotification;
 @class NSApplication;
+@class NSMenu;
 SWIFT_CLASS("_TtC16BetterFinderCore11AppDelegate")
 @interface AppDelegate : NSObject <NSApplicationDelegate>
 - (void)applicationDidFinishLaunching:(NSNotification * _Nonnull)notification;
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication * _Nonnull)sender SWIFT_WARN_UNUSED_RESULT;
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication * _Nonnull)app SWIFT_WARN_UNUSED_RESULT;
+- (BOOL)applicationShouldHandleReopen:(NSApplication * _Nonnull)sender hasVisibleWindows:(BOOL)flag SWIFT_WARN_UNUSED_RESULT;
+- (NSMenu * _Nullable)applicationDockMenu:(NSApplication * _Nonnull)sender SWIFT_WARN_UNUSED_RESULT;
+- (void)applicationWillTerminate:(NSNotification * _Nonnull)notification;
 - (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
+@end
+
+@class NSCoder;
+@class NSWindow;
+/// Window controller for displaying file information (Get Info)
+SWIFT_CLASS("_TtC16BetterFinderCore23GetInfoWindowController")
+@interface GetInfoWindowController : NSWindowController
+- (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
+- (nonnull instancetype)initWithWindow:(NSWindow * _Nullable)window SWIFT_UNAVAILABLE;
+@end
+
+/// Window controller for displaying file operation progress
+SWIFT_CLASS("_TtC16BetterFinderCore23ProgressPanelController")
+@interface ProgressPanelController : NSWindowController
+- (nonnull instancetype)init OBJC_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder * _Nonnull)coder SWIFT_UNAVAILABLE;
+- (nonnull instancetype)initWithWindow:(NSWindow * _Nullable)window SWIFT_UNAVAILABLE;
 @end
 
 #endif

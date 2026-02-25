@@ -31,6 +31,14 @@ class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(useMetalShell, forKey: "UseMetalShell") }
     }
     
+    @Published var gridIconSize: CGFloat {
+        didSet { UserDefaults.standard.set(Double(gridIconSize), forKey: "GridIconSize") }
+    }
+
+    @Published var animationsEnabled: Bool {
+        didSet { UserDefaults.standard.set(animationsEnabled, forKey: "AnimationsEnabled") }
+    }
+    
     enum AppTheme: String, CaseIterable {
         case system = "System"
         case light = "Light"
@@ -48,8 +56,8 @@ class SettingsManager: ObservableObject {
         }
 
         if UserDefaults.standard.object(forKey: "UseMetalList") == nil {
-            self.useMetalList = true
-            UserDefaults.standard.set(true, forKey: "UseMetalList")
+            self.useMetalList = false
+            UserDefaults.standard.set(false, forKey: "UseMetalList")
         } else {
             self.useMetalList = UserDefaults.standard.bool(forKey: "UseMetalList")
         }
@@ -59,6 +67,20 @@ class SettingsManager: ObservableObject {
             UserDefaults.standard.set(false, forKey: "UseMetalShell")
         } else {
             self.useMetalShell = UserDefaults.standard.bool(forKey: "UseMetalShell")
+        }
+        
+        if UserDefaults.standard.object(forKey: "GridIconSize") == nil {
+            self.gridIconSize = 140
+            UserDefaults.standard.set(140.0, forKey: "GridIconSize")
+        } else {
+            self.gridIconSize = CGFloat(UserDefaults.standard.double(forKey: "GridIconSize"))
+        }
+
+        if UserDefaults.standard.object(forKey: "AnimationsEnabled") == nil {
+            self.animationsEnabled = true
+            UserDefaults.standard.set(true, forKey: "AnimationsEnabled")
+        } else {
+            self.animationsEnabled = UserDefaults.standard.bool(forKey: "AnimationsEnabled")
         }
         
         if let savedTheme = UserDefaults.standard.string(forKey: "AppTheme"),

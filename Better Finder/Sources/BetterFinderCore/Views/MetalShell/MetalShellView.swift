@@ -14,17 +14,13 @@ final class MetalShellView: NSView {
     private var hoveredListIndex: Int?
 
     override init(frame frameRect: NSRect) {
-        guard let device = MTLCreateSystemDefaultDevice() else {
-            self.mtkView = MetalShellMTKView(frame: .zero, device: nil)
-            self.listRenderer = MetalListRenderer(device: MTLCreateSystemDefaultDevice()!)
-            self.shellRenderer = MetalShellRenderer(device: MTLCreateSystemDefaultDevice()!, listRenderer: MetalListRenderer(device: MTLCreateSystemDefaultDevice()!))
-            super.init(frame: frameRect)
-            return
-        }
+        fatalError("Use MetalShellView.makeOrNil(frame:) to handle fallbacks")
+    }
 
+    private init(frame frameRect: NSRect, device: MTLDevice) throws {
         self.mtkView = MetalShellMTKView(frame: .zero, device: device)
         self.listRenderer = MetalListRenderer(device: device)
-        self.shellRenderer = MetalShellRenderer(device: device, listRenderer: listRenderer)
+        self.shellRenderer = try MetalShellRenderer(device: device, listRenderer: listRenderer)
         super.init(frame: frameRect)
         setupViews()
         setupSidebarEntries()
@@ -33,6 +29,16 @@ final class MetalShellView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    static func makeOrNil(frame: NSRect) -> MetalShellView? {
+        guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+        do {
+            return try MetalShellView(frame: frame, device: device)
+        } catch {
+            print("[MetalShellView] Failed to create Metal shell: \(error)")
+            return nil
+        }
+    }
 
     deinit {
         loadTask?.cancel()
@@ -57,22 +63,22 @@ final class MetalShellView: NSView {
             mtkView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
-        mtkView.mouseDownHandler = { [weak self] event in
+        mtkView.onMouseDown = { [weak self] event in
             self?.handleMouseDown(event)
         }
-        mtkView.mouseMovedHandler = { [weak self] event in
+        mtkView.onMouseMoved = { [weak self] event in
             self?.handleMouseMoved(event)
         }
-        mtkView.mouseDraggedHandler = { [weak self] event in
+        mtkView.onMouseDragged = { [weak self] event in
             self?.handleMouseDragged(event)
         }
-        mtkView.mouseUpHandler = { [weak self] _ in
+        mtkView.onMouseUp = { [weak self] _ in
             self?.handleMouseUp()
         }
-        mtkView.scrollWheelHandler = { [weak self] event in
+        mtkView.onScrollWheel = { [weak self] event in
             self?.handleScrollWheel(event)
         }
-        mtkView.keyDownHandler = { [weak self] event in
+        mtkView.onKeyDown = { [weak self] event in
             self?.interaction.handleKeyDown(event) ?? false
         }
     }
@@ -240,7 +246,14 @@ final class MetalShellView: NSView {
         return path
     }
 
+    // MARK: - Drag & Drop Support
+    
+    // We need to detect drag initiation
+    private var dragStartPoint: NSPoint?
+    
     private func handleMouseDown(_ event: NSEvent) {
+        dragStartPoint = event.locationInWindow
+        
         let point = mtkView.convert(event.locationInWindow, from: nil)
         interaction.handleMouseDown(
             point: point,
@@ -257,65 +270,164 @@ final class MetalShellView: NSView {
     }
 
     private func handleMouseDragged(_ event: NSEvent) {
+        // Check if this is a drag start (moved more than a few pixels)
+        if let start = dragStartPoint {
+            let current = event.locationInWindow
+            let distance = hypot(current.x - start.x, current.y - start.y)
+            if distance > 5 {
+                if attemptDragStart(event) {
+                    dragStartPoint = nil
+                    return
+                }
+            }
+        }
+        
         let point = mtkView.convert(event.locationInWindow, from: nil)
         interaction.handleMouseDragged(point: point, modifiers: event.modifierFlags, layout: shellRenderer.currentLayout)
     }
 
-    private func handleMouseUp() {
-        interaction.handleMouseUp(layout: shellRenderer.currentLayout)
+    private func attemptDragStart(_ event: NSEvent) -> Bool {
+        // Only allow drag if we are hovering over a selected item
+        // or a specific item that becomes selected
+        let point = mtkView.convert(event.locationInWindow, from: nil)
+        
+        // Check list items
+        if let index = interaction.hitTestList(point: point, layout: shellRenderer.currentLayout) {
+             // If not selected, select it (unless creating a multi-selection)
+            if !interaction.currentSelectedIndices().contains(index) {
+                interaction.selectIndex(index, modifiers: [])
+            }
+            
+            let selectedIndices = interaction.currentSelectedIndices()
+            let validIndices = selectedIndices.filter { files.indices.contains($0) }
+            if validIndices.isEmpty { return false }
+            
+            let dragItems = validIndices.map { idx -> NSDraggingItem in
+                let file = files[idx]
+                let provider = NSFilePromiseProvider(fileType: file.extension, delegate: self)
+                provider.userInfo = ["url": file.url]
+                
+                let item = NSDraggingItem(pasteboardWriter: provider)
+                
+                // Fancy Drag Image
+                // We'll just use a simple screenshot of the row for now, or a generic icon
+                let image = NSImage(size: NSSize(width: 200, height: 40), flipped: false) { rect in
+                    NSColor.controlAccentColor.withAlphaComponent(0.2).setFill()
+                    rect.fill()
+                    let str = file.name as NSString
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .foregroundColor: NSColor.labelColor,
+                        .font: NSFont.systemFont(ofSize: 13)
+                    ]
+                    str.draw(at: NSPoint(x: 10, y: 10), withAttributes: attrs)
+                    return true
+                }
+                
+                // Center the image on the mouse
+                let component = NSDraggingImageComponent(key: .icon)
+                component.contents = image
+                component.frame = NSRect(origin: .zero, size: image.size)
+                item.imageComponentsProvider = { [component] }
+                
+                // Set the dragging frame
+                // We'd ideally map this to the actual Metal row rect
+                let dragOrigin = mtkView.convert(point, to: nil)
+                item.draggingFrame = NSRect(origin: dragOrigin, size: image.size)
+                
+                return item
+            }
+            
+            let session = beginDraggingSession(with: dragItems, event: event, source: self)
+            session.animatesToStartingPositionsOnCancelOrFail = true
+            return true
+        }
+        
+        return false
     }
 
+    private func handleMouseUp() {
+        dragStartPoint = nil
+        interaction.handleMouseUp(layout: shellRenderer.currentLayout)
+    }
+    
     private func handleScrollWheel(_ event: NSEvent) {
         let point = mtkView.convert(event.locationInWindow, from: nil)
         interaction.handleScrollWheel(event: event, point: point, layout: shellRenderer.currentLayout)
     }
 }
 
+extension MetalShellView: NSDraggingSource {
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        return .copy
+    }
+}
+
+extension MetalShellView: NSFilePromiseProviderDelegate {
+    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+        guard let info = filePromiseProvider.userInfo as? [String: Any],
+              let url = info["url"] as? URL else { return "file" }
+        return url.lastPathComponent
+    }
+    
+    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
+        guard let info = filePromiseProvider.userInfo as? [String: Any],
+              let sourceURL = info["url"] as? URL else {
+            completionHandler(NSError(domain: "BetterFinder", code: 1, userInfo: nil))
+            return
+        }
+        
+        do {
+            try FileManager.default.copyItem(at: sourceURL, to: url)
+            completionHandler(nil)
+        } catch {
+            completionHandler(error)
+        }
+    }
+}
+
 final class MetalShellMTKView: MTKView {
-    var mouseDownHandler: ((NSEvent) -> Void)?
-    var mouseMovedHandler: ((NSEvent) -> Void)?
-    var mouseDraggedHandler: ((NSEvent) -> Void)?
-    var mouseUpHandler: ((NSEvent) -> Void)?
-    var keyDownHandler: ((NSEvent) -> Bool)?
-    var scrollWheelHandler: ((NSEvent) -> Void)?
+    var onMouseDown: ((NSEvent) -> Void)?
+    var onMouseMoved: ((NSEvent) -> Void)?
+    var onMouseDragged: ((NSEvent) -> Void)?
+    var onMouseUp: ((NSEvent) -> Void)?
+    var onKeyDown: ((NSEvent) -> Bool)?
+    var onScrollWheel: ((NSEvent) -> Void)?
+    
+    override var acceptsFirstResponder: Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        mouseDownHandler?(event)
-        super.mouseDown(with: event)
+        onMouseDown?(event)
+        // super.mouseDown(with: event) // Don't forward to super if we want correct drag behavior? 
+        // actually for MTKView super might be needed for internal state
     }
 
     override func mouseMoved(with event: NSEvent) {
-        mouseMovedHandler?(event)
-        super.mouseMoved(with: event)
+        onMouseMoved?(event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        mouseDraggedHandler?(event)
-        super.mouseDragged(with: event)
+        onMouseDragged?(event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        mouseUpHandler?(event)
-        super.mouseUp(with: event)
+        onMouseUp?(event)
     }
 
     override func scrollWheel(with event: NSEvent) {
-        scrollWheelHandler?(event)
+        onScrollWheel?(event)
     }
 
     override func keyDown(with event: NSEvent) {
-        if let handled = keyDownHandler?(event), handled {
+        if let handled = onKeyDown?(event), handled {
             return
         }
         super.keyDown(with: event)
     }
 
-    override var acceptsFirstResponder: Bool { true }
-
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         let options: NSTrackingArea.Options = [.mouseMoved, .activeInKeyWindow, .inVisibleRect]
         addTrackingArea(NSTrackingArea(rect: bounds, options: options, owner: self, userInfo: nil))
-        window?.acceptsMouseMovedEvents = true
+        _ = window
     }
 }
