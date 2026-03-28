@@ -3,15 +3,19 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SMOKE_LAUNCH=0
+KPI_CHECK=0
 
 for arg in "$@"; do
   case "$arg" in
     --smoke-launch)
       SMOKE_LAUNCH=1
       ;;
+    --kpi-check)
+      KPI_CHECK=1
+      ;;
     *)
       echo "Unknown argument: $arg"
-      echo "Usage: $0 [--smoke-launch]"
+      echo "Usage: $0 [--smoke-launch] [--kpi-check]"
       exit 1
       ;;
   esac
@@ -29,24 +33,51 @@ run_swift() {
 
 cd "$ROOT_DIR"
 
-echo "[1/4] Building app targets"
+echo "[0/5] Checking repo hygiene"
+./scripts/repo_hygiene_check.sh
+
+echo "[1/5] Building app targets"
 run_swift swift build --disable-sandbox
 
-echo "[2/4] Compiling test bundles"
+BIN_DIR="$(run_swift swift build --disable-sandbox --show-bin-path)"
+
+echo "[2/5] Compiling test bundles"
 run_swift swift build --disable-sandbox --build-tests
 
-echo "[3/4] Running fast deterministic test suites"
+echo "[3/5] Running fast deterministic test suites"
 run_swift swift test --disable-sandbox --skip-build --filter BetterFinderTests.FuzzyMatcherTests
 run_swift swift test --disable-sandbox --skip-build --filter BetterFinderTests.DesignTests
 run_swift swift test --disable-sandbox --skip-build --filter BetterFinderTests.IndexingTests
 
 if [[ "$SMOKE_LAUNCH" -eq 1 ]]; then
-  echo "[4/4] Running launch smoke test (auto-exit after 5s)"
-  BIN_DIR="$(run_swift swift build --disable-sandbox --show-bin-path)"
+  echo "[4/5] Running launch smoke test (auto-exit after 5s)"
   BF_SKIP_ONBOARDING=1 BF_SMOKE_TEST_SECONDS=5 "$BIN_DIR/BetterFinder" >/tmp/betterfinder-smoke.log 2>&1
   echo "Launch smoke log: /tmp/betterfinder-smoke.log"
 else
-  echo "[4/4] Skipped launch smoke test (pass --smoke-launch to enable)"
+  echo "[4/5] Skipped launch smoke test (pass --smoke-launch to enable)"
+fi
+
+if [[ "$KPI_CHECK" -eq 1 ]]; then
+  ARTIFACT_DIR="$(mktemp -d /tmp/betterfinder-kpi-XXXXXX)"
+  DATASET_DIR="$ARTIFACT_DIR/datasets/small"
+  COMBINED_EVENTS="$ARTIFACT_DIR/combined-events.jsonl"
+
+  echo "[5/5] Running KPI benchmark suite"
+  "$BIN_DIR/BetterFinderBench" generate-dataset --dataset small --output "$DATASET_DIR"
+  "$BIN_DIR/BetterFinderBench" run --scenario launch --runs 5 --output "$ARTIFACT_DIR/launch"
+  "$BIN_DIR/BetterFinderBench" run --scenario dir-load --dataset "$DATASET_DIR" --runs 5 --output "$ARTIFACT_DIR/dir-load"
+  "$BIN_DIR/BetterFinderBench" run --scenario search --dataset "$DATASET_DIR" --query report --runs 5 --output "$ARTIFACT_DIR/search"
+  cat \
+    "$ARTIFACT_DIR/launch/raw-events.jsonl" \
+    "$ARTIFACT_DIR/dir-load/raw-events.jsonl" \
+    "$ARTIFACT_DIR/search/raw-events.jsonl" >"$COMBINED_EVENTS"
+  "$BIN_DIR/BetterFinderKPICheck" \
+    --input "$COMBINED_EVENTS" \
+    --output "$ARTIFACT_DIR/summary.json" \
+    --report "$ARTIFACT_DIR/regression-report.md"
+  echo "KPI artifacts: $ARTIFACT_DIR"
+else
+  echo "[5/5] Skipped KPI benchmark suite (pass --kpi-check to enable)"
 fi
 
 echo "Quality gate passed."

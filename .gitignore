@@ -1,0 +1,35 @@
+# macOS
+.DS_Store
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# Xcode / tooling
+DerivedData/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcresult/
+
+# Packaged app artifacts
+*.app/
+*.dmg
+*.dSYM/
+*.xctest/
+
+# Logs and temporary diagnostics
+*.log
+build_log.txt
+build_error.txt
+cpp_error.txt
+cpp_error_2.txt
+indexer_build_error.txt
+
+# Local temp folders used by tests
+TestTemp-*/
+BetterFinderIntegration_*/
+BetterFinderViewTests_*/
+
+# Benchmark and local artifact output
+artifacts/
