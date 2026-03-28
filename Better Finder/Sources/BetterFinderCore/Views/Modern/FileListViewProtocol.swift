@@ -8,5 +8,7 @@ protocol FileListViewProtocol: AnyObject {
     func setFlattened(_ enabled: Bool, baseDirectory: URL)
     func setDisplayMode(_ mode: FileListDisplayMode)
     func selectedFile() -> FileMetadata?
+    func goForward()
     func selectedFiles() -> [FileMetadata]
+    func selectAll()
 }

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Metal
+import Quartz
 
 class FileListController: NSViewController {
     
@@ -25,6 +26,7 @@ class FileListController: NSViewController {
     private var loadTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var loadSafetyWorkItem: DispatchWorkItem?
+    private var overlayShowWorkItem: DispatchWorkItem?
     private var loadGeneration: UInt64 = 0
     private var loadSafetyGeneration: UInt64 = 0
     private var selectedFile: FileMetadata?
@@ -41,6 +43,14 @@ class FileListController: NSViewController {
     private var flattenedFilter: FlattenedFilter = .all
     private var displayMode: FileListDisplayMode = .list
     private var pendingLayoutRefresh = false
+    private var activeDirectoryLoadSpanID: UUID?
+    private var activeDirectoryLoadStartTime: TimeInterval = 0
+    private var didRecordDirectoryFirstPaint = false
+    private var activeSearchSpanID: UUID?
+    
+    // MARK: - Navigation History
+    private var backStack: [URL] = []
+    private var forwardStack: [URL] = []
     
     private var cancellables = Set<AnyCancellable>()
     private var permissionStatusLabel: NSTextField?
@@ -97,17 +107,13 @@ class FileListController: NSViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        print("[FileListController] viewDidLoad called")
-        DebugLogger.shared.log("FileListController: viewDidLoad")
         setupViews()
         setupStatusBar()
         setupBindings()
         
         // Defer directory loading to next run loop to avoid blocking contentViewController assignment
-        print("[FileListController] Deferring loadDirectory to next run loop")
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
-            print("[FileListController] Now loading directory: \(self.currentDirectory.path)")
             self.loadDirectory(self.currentDirectory)
         }
     }
@@ -121,7 +127,7 @@ class FileListController: NSViewController {
         // Filter bar (flattened mode only)
         filterBar.translatesAutoresizingMaskIntoConstraints = false
         filterBar.wantsLayer = true
-        filterBar.layer?.backgroundColor = DesignSystem.Colors.surfaceBase.nsColor.cgColor
+        filterBar.layer?.backgroundColor = DesignSystem.Colors.surfaceBase.cgColor
         containerView.addSubview(filterBar)
 
         filterStack.orientation = .horizontal
@@ -130,8 +136,8 @@ class FileListController: NSViewController {
         filterStack.translatesAutoresizingMaskIntoConstraints = false
         filterBar.addSubview(filterStack)
 
-        filterLabel.font = DesignSystem.Typography.labelSmall.nsFont
-        filterLabel.textColor = DesignSystem.Colors.textTertiary.nsColor
+        filterLabel.font = DesignSystem.Typography.labelSmall
+        filterLabel.textColor = DesignSystem.Colors.textTertiary
         filterStack.addArrangedSubview(filterLabel)
 
         filterControl.segmentCount = 6
@@ -149,7 +155,7 @@ class FileListController: NSViewController {
 
         saveSearchButton.isBordered = false
         saveSearchButton.image = NSImage(systemSymbolName: "bookmark", accessibilityDescription: "Save Search")
-        saveSearchButton.contentTintColor = DesignSystem.Colors.textSecondary.nsColor
+        saveSearchButton.contentTintColor = DesignSystem.Colors.textSecondary
         saveSearchButton.target = self
         saveSearchButton.action = #selector(saveSearchTapped)
         saveSearchButton.toolTip = "Save Flattened Search"
@@ -161,12 +167,9 @@ class FileListController: NSViewController {
         containerView.addSubview(listContainerView)
         
         statusBarView.translatesAutoresizingMaskIntoConstraints = false
-        statusBarView.material = .headerView
+        statusBarView.material = .windowBackground
         statusBarView.blendingMode = .withinWindow
         statusBarView.state = .active
-        statusBarView.wantsLayer = true
-        statusBarView.layer?.borderWidth = 1
-        statusBarView.layer?.borderColor = DesignSystem.Colors.separator.nsColor.cgColor
         containerView.addSubview(statusBarView)
         
         // Add current list view
@@ -185,29 +188,29 @@ class FileListController: NSViewController {
         let safeTop = containerView.safeAreaLayoutGuide.topAnchor
         filterBarHeight = filterBar.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            pathBar.topAnchor.constraint(equalTo: safeTop),
-            pathBar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-            pathBar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            pathBar.heightAnchor.constraint(equalToConstant: 40),
-            
-            filterBar.topAnchor.constraint(equalTo: pathBar.bottomAnchor),
-            filterBar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-            filterBar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            filterBarHeight!,
-            
-            filterStack.leadingAnchor.constraint(equalTo: filterBar.leadingAnchor, constant: DesignSystem.Spacing.md),
-            filterStack.trailingAnchor.constraint(lessThanOrEqualTo: filterBar.trailingAnchor, constant: -DesignSystem.Spacing.md),
-            filterStack.centerYAnchor.constraint(equalTo: filterBar.centerYAnchor),
-        
-            listContainerView.topAnchor.constraint(equalTo: filterBar.bottomAnchor),
+            // List view takes the top area now
+            listContainerView.topAnchor.constraint(equalTo: safeTop),
             listContainerView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             listContainerView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            listContainerView.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
+            listContainerView.bottomAnchor.constraint(equalTo: pathBar.topAnchor),
 
+            // Path bar below the list
+            pathBar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            pathBar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            pathBar.bottomAnchor.constraint(equalTo: statusBarView.topAnchor),
+            pathBar.heightAnchor.constraint(equalToConstant: 28),
+            
+            // Status bar at the very bottom
             statusBarView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             statusBarView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
             statusBarView.bottomAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.bottomAnchor),
-            statusBarView.heightAnchor.constraint(equalToConstant: 38),
+            statusBarView.heightAnchor.constraint(equalToConstant: 24),
+
+            // Filter bar (hidden for now or moved)
+            filterBar.topAnchor.constraint(equalTo: safeTop),
+            filterBar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            filterBar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            filterBarHeight!,
 
             loadingOverlay.topAnchor.constraint(equalTo: listContainerView.topAnchor),
             loadingOverlay.leadingAnchor.constraint(equalTo: listContainerView.leadingAnchor),
@@ -293,11 +296,60 @@ class FileListController: NSViewController {
 
         refreshPermissionStatus()
     }
+
+    private func directoryLoadContext(for url: URL, extra: [String: String] = [:]) -> [String: String] {
+        let displayModeName: String
+        switch displayMode {
+        case .list:
+            displayModeName = "list"
+        case .grid:
+            displayModeName = "grid"
+        case .columns:
+            displayModeName = "columns"
+        }
+        var context: [String: String] = [
+            "path": url.path,
+            "display_mode": displayModeName,
+            "flattened": flattenedMode ? "true" : "false",
+            "show_hidden": showHidden ? "true" : "false"
+        ]
+        extra.forEach { context[$0.key] = $0.value }
+        return context
+    }
+
+    private func searchContext(query: String, resultCount: Int? = nil, extra: [String: String] = [:]) -> [String: String] {
+        var context: [String: String] = [
+            "query": query,
+            "path": currentDirectory.path,
+            "flattened": flattenedMode ? "true" : "false"
+        ]
+        if let resultCount {
+            context["result_count"] = "\(resultCount)"
+        }
+        extra.forEach { context[$0.key] = $0.value }
+        return context
+    }
     
     // MARK: - Loading
-    func loadDirectory(_ url: URL, animated: Bool = true) {
+    func loadDirectory(_ url: URL, animated: Bool = true, isNavigating: Bool = false) {
+        if !isNavigating {
+            if currentDirectory != url {
+                backStack.append(currentDirectory)
+                forwardStack.removeAll()
+            }
+        }
+
+        if let activeDirectoryLoadSpanID {
+            PerformanceTelemetry.shared.cancelSpan(
+                activeDirectoryLoadSpanID,
+                context: ["reason": "superseded"],
+                completionEventName: "directory.load.cancelled"
+            )
+        }
+        
         // Cancel previous load
         loadTask?.cancel()
+        overlayShowWorkItem?.cancel()
         cancelLoadSafetyTimeout()
         loadGeneration &+= 1
         let generation = loadGeneration
@@ -315,10 +367,22 @@ class FileListController: NSViewController {
         fileListView.resetFiles()
         fileListView.setFlattened(flattenedMode, baseDirectory: url)
         loadingOverlay.hide()
+        activeDirectoryLoadSpanID = PerformanceTelemetry.shared.startSpan(
+            "directory.load",
+            context: directoryLoadContext(for: url)
+        )
+        activeDirectoryLoadStartTime = ProcessInfo.processInfo.systemUptime
+        didRecordDirectoryFirstPaint = false
         
-        // Show loading
+        // Defer loading overlay — only show if loading takes > 200ms
+        overlayShowWorkItem?.cancel()
         if animated {
-            loadingOverlay.show()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, self.isCurrentLoad(generation, url: url) else { return }
+                self.loadingOverlay.show()
+            }
+            overlayShowWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: item)
             scheduleLoadSafetyTimeout(for: url, generation: generation)
         }
         
@@ -354,8 +418,33 @@ class FileListController: NSViewController {
                         if self.currentSearchQuery.isEmpty {
                             self.fileListView.appendFiles(batch)
                         }
+
+                        if !self.didRecordDirectoryFirstPaint {
+                            self.didRecordDirectoryFirstPaint = true
+                            let durationMs = max(0, (ProcessInfo.processInfo.systemUptime - self.activeDirectoryLoadStartTime) * 1000)
+                            PerformanceTelemetry.shared.recordEvent(
+                                "directory.load.first_paint",
+                                durationMs: durationMs,
+                                context: self.directoryLoadContext(
+                                    for: url,
+                                    extra: [
+                                        "first_batch_size": "\(batch.count)",
+                                        "loaded_count": "\(self.allFiles.count)"
+                                    ]
+                                )
+                            )
+                            NotificationCenter.default.post(
+                                name: .benchmarkDirectoryLoadFirstPaint,
+                                object: self,
+                                userInfo: [
+                                    "path": url.path,
+                                    "loadedCount": self.allFiles.count
+                                ]
+                            )
+                        }
                         
                         // Hide loading after first batch
+                        self.overlayShowWorkItem?.cancel()
                         if animated && !self.loadingOverlay.isHidden {
                             self.loadingOverlay.hide()
                         }
@@ -374,15 +463,39 @@ class FileListController: NSViewController {
                     } else {
                         self.search(query: self.currentSearchQuery)
                     }
+                    self.overlayShowWorkItem?.cancel()
                     self.loadingOverlay.hide()
                     self.cancelLoadSafetyTimeout(for: generation)
+                    if let activeDirectoryLoadSpanID = self.activeDirectoryLoadSpanID {
+                        PerformanceTelemetry.shared.finishSpan(
+                            activeDirectoryLoadSpanID,
+                            context: self.directoryLoadContext(
+                                for: url,
+                                extra: [
+                                    "file_count": "\(accumulated.count)",
+                                    "search_active": self.currentSearchQuery.isEmpty ? "false" : "true"
+                                ]
+                            ),
+                            completionEventName: "directory.load.complete"
+                        )
+                    }
+                    self.activeDirectoryLoadSpanID = nil
+                    NotificationCenter.default.post(
+                        name: .benchmarkDirectoryLoadComplete,
+                        object: self,
+                        userInfo: [
+                            "path": url.path,
+                            "fileCount": accumulated.count
+                        ]
+                    )
                 }
                 guard self.isCurrentLoad(generation, url: url) else { return }
                 self.prefetchForInstantFeel(files: accumulated)
-                
+
             } catch {
                 await MainActor.run {
                     guard self.isCurrentLoad(generation, url: url) else { return }
+                    self.overlayShowWorkItem?.cancel()
                     self.loadingOverlay.hide()
                     self.cancelLoadSafetyTimeout(for: generation)
                     self.emptyStateView.configure(
@@ -392,6 +505,18 @@ class FileListController: NSViewController {
                     )
                     self.emptyStateView.isHidden = false
                     self.showError(error)
+                    if let activeDirectoryLoadSpanID = self.activeDirectoryLoadSpanID {
+                        PerformanceTelemetry.shared.finishSpan(
+                            activeDirectoryLoadSpanID,
+                            status: "error",
+                            context: self.directoryLoadContext(
+                                for: url,
+                                extra: ["error": error.localizedDescription]
+                            ),
+                            completionEventName: "directory.load.complete"
+                        )
+                    }
+                    self.activeDirectoryLoadSpanID = nil
                 }
             }
         }
@@ -400,6 +525,14 @@ class FileListController: NSViewController {
     // MARK: - Search
     func search(query: String) {
         searchTask?.cancel()
+        if let activeSearchSpanID {
+            PerformanceTelemetry.shared.cancelSpan(
+                activeSearchSpanID,
+                context: ["reason": "superseded"],
+                completionEventName: "search.local.cancelled"
+            )
+            self.activeSearchSpanID = nil
+        }
         currentSearchQuery = query
         
         guard !query.isEmpty else {
@@ -411,9 +544,14 @@ class FileListController: NSViewController {
             return
         }
 
+        let searchSpanID = PerformanceTelemetry.shared.startSpan(
+            "search.local",
+            context: searchContext(query: query)
+        )
+        activeSearchSpanID = searchSpanID
+
         if flattenedMode {
             searchTask = Task {
-                try? await Task.sleep(nanoseconds: 120_000_000)
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     self.applyFlattenedFilter()
@@ -422,7 +560,6 @@ class FileListController: NSViewController {
         } else {
             searchTask = Task {
                 do {
-                    try await Task.sleep(nanoseconds: 150_000_000)
                     guard !Task.isCancelled else { return }
                     
                     // Use fuzzy search for better matching
@@ -436,8 +573,33 @@ class FileListController: NSViewController {
                     
                     await MainActor.run {
                         self.fileListView.setFiles(results)
+                        if self.activeSearchSpanID == searchSpanID {
+                            PerformanceTelemetry.shared.finishSpan(
+                                searchSpanID,
+                                context: self.searchContext(query: query, resultCount: results.count),
+                                completionEventName: "search.local.results_visible"
+                            )
+                            self.activeSearchSpanID = nil
+                            NotificationCenter.default.post(
+                                name: .benchmarkSearchResultsVisible,
+                                object: self,
+                                userInfo: [
+                                    "query": query,
+                                    "resultCount": results.count
+                                ]
+                            )
+                        }
                     }
                 } catch {
+                    if self.activeSearchSpanID == searchSpanID {
+                        PerformanceTelemetry.shared.finishSpan(
+                            searchSpanID,
+                            status: "error",
+                            context: self.searchContext(query: query, extra: ["error": error.localizedDescription]),
+                            completionEventName: "search.local.results_visible"
+                        )
+                        self.activeSearchSpanID = nil
+                    }
                     print("Search error: \(error)")
                 }
             }
@@ -447,7 +609,23 @@ class FileListController: NSViewController {
     // MARK: - Actions
     func goUp() {
         let parent = currentDirectory.deletingLastPathComponent()
-        loadDirectory(parent)
+        if parent != currentDirectory {
+            loadDirectory(parent)
+        }
+    }
+    
+    func goBack() {
+        guard !backStack.isEmpty else { return }
+        let target = backStack.removeLast()
+        forwardStack.append(currentDirectory)
+        loadDirectory(target, isNavigating: true)
+    }
+    
+    func goForward() {
+        guard !forwardStack.isEmpty else { return }
+        let target = forwardStack.removeLast()
+        backStack.append(currentDirectory)
+        loadDirectory(target, isNavigating: true)
     }
     
     func reloadCurrentDirectory() {
@@ -590,6 +768,22 @@ class FileListController: NSViewController {
         }
         
         fileListView.setFiles(filtered)
+        if !query.isEmpty, let activeSearchSpanID {
+            PerformanceTelemetry.shared.finishSpan(
+                activeSearchSpanID,
+                context: searchContext(query: query, resultCount: filtered.count),
+                completionEventName: "search.local.results_visible"
+            )
+            self.activeSearchSpanID = nil
+            NotificationCenter.default.post(
+                name: .benchmarkSearchResultsVisible,
+                object: self,
+                userInfo: [
+                    "query": query,
+                    "resultCount": filtered.count
+                ]
+            )
+        }
         emptyStateView.isHidden = !filtered.isEmpty
         updateSaveSearchVisibility()
     }
@@ -597,7 +791,7 @@ class FileListController: NSViewController {
     private func updateSaveSearchVisibility() {
         let visible = flattenedMode && !currentSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         saveSearchButton.isHidden = !visible
-        saveSearchButton.contentTintColor = visible ? DesignSystem.Colors.primary.nsColor : DesignSystem.Colors.textSecondary.nsColor
+        saveSearchButton.contentTintColor = visible ? DesignSystem.Colors.primary : DesignSystem.Colors.textSecondary
     }
 
     private func prefetchForInstantFeel(files: [FileMetadata]) {
@@ -630,8 +824,47 @@ class FileListController: NSViewController {
         if SettingsManager.shared.useMetalList && !metalOptIn {
             DebugLogger.shared.log("FileListController: Metal list requested but disabled in safe mode (set BF_ENABLE_METAL_LIST=1 to opt in)")
         }
-        DebugLogger.shared.log("FileListController: Falling back to ModernFileListView")
         return ModernFileListView(frame: .zero)
+    }
+
+    // MARK: - Responder Chain
+    override func keyDown(with event: NSEvent) {
+        let isCommand = event.modifierFlags.contains(.command)
+        
+        switch event.keyCode {
+        case 36, 76: // Return / Enter
+            fileListDidRequestOpenSelection(fileListView)
+            
+        case 51 where isCommand: // Cmd+Backspace (Move to Trash)
+            contextMoveToTrash()
+            
+        case 51: // Backspace (Go Up) - Finder standard is Cmd+Up, but let's keep Backspace as well for now
+            goUp()
+            
+        case 126 where isCommand: // Cmd+Up (Go Up)
+            goUp()
+            
+        case 125 where isCommand: // Cmd+Down (Open)
+            fileListDidRequestOpenSelection(fileListView)
+            
+        case 49: // Space (Quick Look)
+            togglePreviewPanel()
+            
+        case 34 where isCommand: // Cmd+I (Get Info)
+            contextGetInfo()
+            
+        case 8 where isCommand: // Cmd+C (Copy)
+            contextCopy()
+            
+        case 9 where isCommand: // Cmd+V (Paste)
+            contextPaste()
+            
+        case 0 where isCommand: // Cmd+A (Select All)
+            fileListView.selectAll()
+            
+        default:
+            super.keyDown(with: event)
+        }
     }
 }
 
@@ -661,6 +894,14 @@ extension FileListController: ModernFileListDelegate {
         } else {
             NSWorkspace.shared.open(file.url)
         }
+    }
+
+    func fileListDidRequestGoBack(_ fileList: FileListViewProtocol) {
+        goBack()
+    }
+    
+    func fileListDidRequestGoForward(_ fileList: FileListViewProtocol) {
+        goForward()
     }
 
     func fileListDidRequestGoUp(_ fileList: FileListViewProtocol) {
@@ -694,6 +935,10 @@ extension FileListController: ModernFileListDelegate {
     
     func fileList(_ fileList: FileListViewProtocol, didRequestGetInfo file: FileMetadata) {
         delegate?.fileListController(self, didRequestGetInfo: file)
+    }
+    
+    func fileList(_ fileList: FileListViewProtocol, menuFor files: [FileMetadata]) -> NSMenu? {
+        return contextMenu(for: files)
     }
     
     // MARK: - Drag & Drop Support
@@ -730,6 +975,140 @@ extension FileListController: ModernFileListDelegate {
         }
         
         return success
+    }
+    
+    // MARK: - Context Menu
+    func contextMenu(for files: [FileMetadata]) -> NSMenu {
+        let menu = NSMenu()
+        guard !files.isEmpty else { return menu }
+        
+        selectedFile = files.first
+        
+        menu.addItem(withTitle: "Open", action: #selector(contextOpen), keyEquivalent: "")
+        
+        let openWith = NSMenuItem(title: "Open With", action: nil, keyEquivalent: "")
+        let openWithMenu = NSMenu()
+        populateOpenWithMenu(openWithMenu, for: files.first?.url)
+        openWith.submenu = openWithMenu
+        menu.addItem(openWith)
+        
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Get Info", action: #selector(contextGetInfo), keyEquivalent: "")
+        menu.addItem(withTitle: "Rename", action: #selector(contextRename), keyEquivalent: "")
+        menu.addItem(withTitle: "Duplicate", action: #selector(contextDuplicate), keyEquivalent: "")
+        menu.addItem(withTitle: "Move to Trash", action: #selector(contextMoveToTrash), keyEquivalent: "")
+        
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Copy", action: #selector(contextCopy), keyEquivalent: "")
+        menu.addItem(withTitle: "Paste", action: #selector(contextPaste), keyEquivalent: "")
+        
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Share...", action: #selector(contextShare(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Tags...", action: #selector(contextEditTags(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Quick Look", action: #selector(contextQuickLook), keyEquivalent: "")
+        
+        menu.items.forEach { $0.target = self }
+        return menu
+    }
+    
+    private func populateOpenWithMenu(_ menu: NSMenu, for url: URL?) {
+        guard let url = url else { return }
+        let apps = NSWorkspace.shared.urlsForApplications(toOpen: url)
+        for app in apps {
+            let item = NSMenuItem(title: app.lastPathComponent.replacingOccurrences(of: ".app", with: ""), action: #selector(openWithApp(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = app
+            if let icon = NSWorkspace.shared.icon(forFile: app.path) as NSImage? {
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+            }
+            menu.addItem(item)
+        }
+    }
+    
+    @objc private func openWithApp(_ sender: NSMenuItem) {
+        guard let appURL = sender.representedObject as? URL,
+              let fileURL = selectedFile?.url else { return }
+        NSWorkspace.shared.open([fileURL], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
+    }
+    
+    @objc private func contextOpen() {
+        if let file = selectedFile {
+            fileList(fileListView, didDoubleClickFile: file)
+        }
+    }
+    
+    @objc private func contextGetInfo() {
+        if let file = selectedFile {
+            delegate?.fileListController(self, didRequestGetInfo: file)
+        }
+    }
+    
+    @objc private func contextRename() {
+        // Implement inline rename logic or popover
+    }
+    
+    @objc private func contextDuplicate() {
+        guard let url = selectedFile?.url else { return }
+        let dest = url.deletingLastPathComponent().appendingPathComponent(url.deletingPathExtension().lastPathComponent + " copy").appendingPathExtension(url.pathExtension)
+        try? FileManager.default.copyItem(at: url, to: dest)
+        loadDirectory(currentDirectory)
+    }
+    
+    @objc private func contextMoveToTrash() {
+        let urls = fileListView.selectedFiles().map { $0.url }
+        guard !urls.isEmpty else { return }
+        
+        Task {
+            if await TrashManager.shared.moveToTrash(urls) != nil {
+                await MainActor.run {
+                    self.loadDirectory(self.currentDirectory)
+                }
+            }
+        }
+    }
+    
+    @objc private func contextCopy() {
+        let urls = fileListView.selectedFiles().map { $0.url }
+        guard !urls.isEmpty else { return }
+        
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(urls as [NSURL])
+    }
+    
+    @objc private func contextPaste() {
+        guard let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] else { return }
+        let fileManager = FileManager.default
+        
+        for srcURL in urls {
+            let destURL = currentDirectory.appendingPathComponent(srcURL.lastPathComponent)
+            if srcURL == destURL { continue }
+            
+            do {
+                try fileManager.copyItem(at: srcURL, to: destURL)
+            } catch {
+                print("Paste failed for \(srcURL.lastPathComponent): \(error)")
+            }
+        }
+        loadDirectory(currentDirectory)
+    }
+    
+    @objc private func contextShare(_ sender: NSMenuItem) {
+        guard let file = selectedFile else { return }
+        let picker = NSSharingServicePicker(items: [file.url])
+        // Need a view to anchor the picker
+        picker.show(relativeTo: .zero, of: view, preferredEdge: .minY)
+    }
+    
+    @objc private func contextEditTags(_ sender: NSMenuItem) {
+        guard selectedFile != nil else { return }
+        // This usually triggers a popover from the view
+    }
+    
+    @objc private func contextQuickLook() {
+        if let file = selectedFile {
+            delegate?.fileListController(self, didTriggerPreview: file)
+        }
     }
 }
 
@@ -864,8 +1243,8 @@ private extension FileListController {
         statusBarView.addSubview(contentStack)
 
         let permissionLabel = NSTextField(labelWithString: "Full Disk Access: checking...")
-        permissionLabel.font = DesignSystem.Typography.labelSmall.nsFont
-        permissionLabel.textColor = DesignSystem.Colors.textSecondary.nsColor
+        permissionLabel.font = NSFont.systemFont(ofSize: 10)
+        permissionLabel.textColor = .secondaryLabelColor
         self.permissionStatusLabel = permissionLabel
         contentStack.addArrangedSubview(permissionLabel)
 
@@ -890,8 +1269,8 @@ private extension FileListController {
         spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let indexingLabel = NSTextField(labelWithString: "Indexing idle")
-        indexingLabel.font = DesignSystem.Typography.labelSmall.nsFont
-        indexingLabel.textColor = DesignSystem.Colors.textSecondary.nsColor
+        indexingLabel.font = NSFont.systemFont(ofSize: 10)
+        indexingLabel.textColor = .secondaryLabelColor
         indexingLabel.alignment = .right
         self.indexingStatusLabel = indexingLabel
         contentStack.addArrangedSubview(indexingLabel)
@@ -909,11 +1288,11 @@ private extension FileListController {
         contentStack.addArrangedSubview(progressIndicator)
 
         let percentLabel = NSTextField(labelWithString: "0%")
-        percentLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        percentLabel.textColor = DesignSystem.Colors.textTertiary.nsColor
+        percentLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        percentLabel.textColor = .tertiaryLabelColor
         percentLabel.alignment = .right
         percentLabel.translatesAutoresizingMaskIntoConstraints = false
-        percentLabel.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        percentLabel.widthAnchor.constraint(equalToConstant: 30).isActive = true
         self.indexingPercentLabel = percentLabel
         contentStack.addArrangedSubview(percentLabel)
 
@@ -924,10 +1303,10 @@ private extension FileListController {
         contentStack.addArrangedSubview(indexingButton)
 
         NSLayoutConstraint.activate([
-            contentStack.leadingAnchor.constraint(equalTo: statusBarView.leadingAnchor, constant: 10),
-            contentStack.trailingAnchor.constraint(equalTo: statusBarView.trailingAnchor, constant: -10),
-            contentStack.topAnchor.constraint(equalTo: statusBarView.topAnchor, constant: 6),
-            contentStack.bottomAnchor.constraint(equalTo: statusBarView.bottomAnchor, constant: -6)
+            contentStack.leadingAnchor.constraint(equalTo: statusBarView.leadingAnchor, constant: 8),
+            contentStack.trailingAnchor.constraint(equalTo: statusBarView.trailingAnchor, constant: -8),
+            contentStack.topAnchor.constraint(equalTo: statusBarView.topAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: statusBarView.bottomAnchor)
         ])
     }
 
@@ -938,7 +1317,7 @@ private extension FileListController {
     @objc private func openPermissionSettingsTapped() {
         if PermissionsManager.shared.requestFullDiskAccess() {
             permissionStatusLabel?.stringValue = "System Settings opened. Grant access, then click Re-check."
-            permissionStatusLabel?.textColor = DesignSystem.Colors.textSecondary.nsColor
+            permissionStatusLabel?.textColor = DesignSystem.Colors.textSecondary
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { [weak self] in
                 self?.refreshPermissionStatus()
             }
@@ -1024,5 +1403,42 @@ private extension FileListController {
 
     private func isCurrentLoad(_ generation: UInt64, url: URL) -> Bool {
         loadGeneration == generation && currentDirectory.path == url.path
+    }
+}
+
+// MARK: - Quick Look support
+extension FileListController: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    func togglePreviewPanel() {
+        if QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible {
+            QLPreviewPanel.shared().orderOut(nil)
+        } else {
+            let panel = QLPreviewPanel.shared()!
+            panel.dataSource = self
+            panel.delegate = self
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        return fileListView.selectedFiles().count
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        let selected = fileListView.selectedFiles()
+        guard index >= 0 && index < selected.count else { return nil }
+        return selected[index].url as NSURL
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        return true
+    }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.delegate = self
+        panel.dataSource = self
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        // No-op
     }
 }

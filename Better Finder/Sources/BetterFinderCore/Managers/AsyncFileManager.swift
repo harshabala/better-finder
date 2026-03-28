@@ -98,7 +98,7 @@ public actor AsyncFileManager {
                     var batch: [FileMetadata] = []
                     var allFiles: [FileMetadata] = []
                     let batchSize = 100
-                    let firstBatchSize = 20
+                    let firstBatchSize = 10
                     var emittedFirstBatch = false
                     
                     while let fileURL = enumerator.nextObject() as? URL {

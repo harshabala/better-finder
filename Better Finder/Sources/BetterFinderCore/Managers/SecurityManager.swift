@@ -44,12 +44,18 @@ class SecurityManager {
             "-volname", name,
             "-fs", "APFS",
             "-type", "SPARSE",
-            "-passphrase", password,
+            "-stdinpass",
             dmgPath
         ]
+        let pipe = Pipe()
+        process.standardInput = pipe
         
         do {
             try process.run()
+            if let data = (password + "\n").data(using: .utf8) {
+                pipe.fileHandleForWriting.write(data)
+            }
+            pipe.fileHandleForWriting.closeFile()
             process.waitUntilExit()
             
             if process.terminationStatus == 0 {

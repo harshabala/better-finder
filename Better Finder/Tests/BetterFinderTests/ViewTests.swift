@@ -107,25 +107,25 @@ final class ViewTests: XCTestCase {
     
     func testDesignSystemColors() {
         // Ensure all colors can be created without crashing
-        _ = DesignSystem.Colors.background.nsColor
-        _ = DesignSystem.Colors.surfaceBase.nsColor
-        _ = DesignSystem.Colors.surfaceHover.nsColor
-        _ = DesignSystem.Colors.textPrimary.nsColor
-        _ = DesignSystem.Colors.textSecondary.nsColor
-        _ = DesignSystem.Colors.textTertiary.nsColor
-        _ = DesignSystem.Colors.primary.nsColor
-        _ = DesignSystem.Colors.selection.nsColor
-        _ = DesignSystem.Colors.separator.nsColor
+        _ = DesignSystem.Colors.background
+        _ = DesignSystem.Colors.surfaceBase
+        _ = DesignSystem.Colors.surfaceHover
+        _ = DesignSystem.Colors.textPrimary
+        _ = DesignSystem.Colors.textSecondary
+        _ = DesignSystem.Colors.textTertiary
+        _ = DesignSystem.Colors.primary
+        _ = DesignSystem.Colors.selection
+        _ = DesignSystem.Colors.separator
         
         XCTAssertTrue(true, "All colors created successfully")
     }
     
     func testDesignSystemTypography() {
         let fonts = [
-            DesignSystem.Typography.bodyMedium.nsFont,
-            DesignSystem.Typography.bodySmall.nsFont,
-            DesignSystem.Typography.labelSmall.nsFont,
-            DesignSystem.Typography.captionMedium.nsFont
+            DesignSystem.Typography.bodyMedium,
+            DesignSystem.Typography.bodySmall,
+            DesignSystem.Typography.labelSmall,
+            DesignSystem.Typography.captionMedium
         ]
         
         for font in fonts {

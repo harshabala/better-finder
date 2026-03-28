@@ -26,9 +26,13 @@ final class MetalListInteraction {
     private var dragStartRow: Int?
     private var isDraggingSelection = false
     private var pendingSingleClickOpen = false
-    private(set) var marqueeRect: CGRect?
-    private var dragSelectionBase = IndexSet()
     private var dragModifiers: NSEvent.ModifierFlags = []
+    private var dragSelectionBase = IndexSet()
+    private var marqueeRect: CGRect?
+
+    func marqueeRectExists() -> Bool {
+        return marqueeRect != nil
+    }
 
     func updateFilesCount(_ count: Int) {
         filesCount = max(0, count)
@@ -62,6 +66,12 @@ final class MetalListInteraction {
         guard index >= 0 && index < filesCount else { return }
         selectedIndices = IndexSet(integer: index)
         lastSelectionAnchor = index
+    }
+    
+    func selectAll() {
+        guard filesCount > 0 else { return }
+        selectedIndices = IndexSet(integersIn: 0..<filesCount)
+        lastSelectionAnchor = 0
     }
     
     func selectIndex(_ index: Int, modifiers: NSEvent.ModifierFlags) {

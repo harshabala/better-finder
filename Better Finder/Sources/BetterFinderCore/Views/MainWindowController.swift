@@ -12,6 +12,8 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
     private var goToController: GoToWindowController?
     private var batchRenameController: BatchRenameWindowController?
     private var getInfoController: GetInfoWindowController?
+    private lazy var homepageController = HomepageViewController()
+    private var isShowingHomepage = false
     
     // MARK: - Layout
     private let splitViewController = NSSplitViewController()
@@ -31,10 +33,17 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
     // MARK: - Quick Look
     private var quickLookItems: [URL] = []
     private var didPerformWindowSetup = false
+
+    private static func defaultInitialDirectory() -> URL {
+        if let benchmarkDirectory = BenchmarkConfiguration.current?.initialDirectory,
+           FileManager.default.fileExists(atPath: benchmarkDirectory.path) {
+            return benchmarkDirectory
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
     
     // MARK: - Init
     convenience init() {
-        print("[MainWindowController] convenience init started")
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -44,24 +53,23 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         
         window.center()
         window.minSize = NSSize(width: 600, height: 400)
-        window.titlebarAppearsTransparent = false
+        window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
-        window.backgroundColor = DesignSystem.Colors.background.nsColor
-        print("[MainWindowController] Window created")
+        window.styleMask.insert(.fullSizeContentView)
+        window.backgroundColor = .windowBackgroundColor
+        window.minSize = NSSize(width: 600, height: 400)
         
         self.init(window: window)
-        print("[MainWindowController] Calling setupSplitView")
         
         setupSplitView()
         loadDisplayModePreference()
         setupToolbar()
-        print("[MainWindowController] convenience init completed")
     }
     
     override init(window: NSWindow?) {
         self.paneContainer = PaneContainerController(
-            initialDirectory: FileManager.default.homeDirectoryForCurrentUser,
+            initialDirectory: Self.defaultInitialDirectory(),
             delegate: nil  // Will be set in windowDidLoad
         )
         super.init(window: window)
@@ -78,14 +86,39 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
     required init?(coder: NSCoder) { fatalError() }
     
     private func setupSplitView() {
-        print("[MainWindowController] setupSplitView started")
         splitViewController.splitView.isVertical = true
         splitViewController.splitView.dividerStyle = .thin
         
         // Sidebar
-        print("[MainWindowController] Creating sidebar...")
-        sidebarItem = NSSplitViewItem(viewController: NSViewController())
-        sidebarItem.viewController.view = sidebarView
+        sidebarItem = NSSplitViewItem(sidebarWithViewController: NSViewController())
+        let sidebarContainer = NSView()
+        sidebarContainer.translatesAutoresizingMaskIntoConstraints = false
+        sidebarItem.viewController.view = sidebarContainer
+        
+        // Add vibrancy to sidebar
+        let effectView = NSVisualEffectView()
+        effectView.blendingMode = .behindWindow
+        effectView.material = .sidebar
+        effectView.state = .followsWindowActiveState
+        effectView.translatesAutoresizingMaskIntoConstraints = false
+        
+        sidebarContainer.addSubview(effectView)
+        NSLayoutConstraint.activate([
+            effectView.topAnchor.constraint(equalTo: sidebarContainer.topAnchor),
+            effectView.leadingAnchor.constraint(equalTo: sidebarContainer.leadingAnchor),
+            effectView.trailingAnchor.constraint(equalTo: sidebarContainer.trailingAnchor),
+            effectView.bottomAnchor.constraint(equalTo: sidebarContainer.bottomAnchor)
+        ])
+        
+        sidebarView.translatesAutoresizingMaskIntoConstraints = false
+        effectView.addSubview(sidebarView)
+        NSLayoutConstraint.activate([
+            sidebarView.topAnchor.constraint(equalTo: effectView.topAnchor),
+            sidebarView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
+            sidebarView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+            sidebarView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
+        ])
+        
         sidebarItem.minimumThickness = DesignSystem.Layout.sidebarMinWidth
         sidebarItem.maximumThickness = DesignSystem.Layout.sidebarMaxWidth
         sidebarItem.canCollapse = true
@@ -109,7 +142,7 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         inspectorItem.minimumThickness = DesignSystem.Layout.inspectorMinWidth
         inspectorItem.maximumThickness = DesignSystem.Layout.inspectorMaxWidth
         inspectorItem.canCollapse = true
-        inspectorItem.isCollapsed = false
+        inspectorItem.isCollapsed = true
         inspectorItem.holdingPriority = .init(250)
         print("[MainWindowController] Adding inspector to split view...")
         splitViewController.addSplitViewItem(inspectorItem)
@@ -117,29 +150,24 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         
         // DON'T set contentViewController here - it triggers view loading during init!
         // Will be set in windowDidLoad() instead
-        print("[MainWindowController] setupSplitView completed")
+        // DON'T set contentViewController here - it triggers view loading during init!
     }
     
     override func windowDidLoad() {
-        print("[MainWindowController] ⚠️ windowDidLoad ENTRY - before super.windowDidLoad()")
         super.windowDidLoad()
-        print("[MainWindowController] windowDidLoad called - after super.windowDidLoad()")
         performWindowSetup()
     }
     
     func performWindowSetup() {
         guard !didPerformWindowSetup else { return }
         didPerformWindowSetup = true
-        print("[MainWindowController] performWindowSetup started")
         
         // Set the contentViewController - this triggers view loading
         contentViewController = splitViewController
-        print("[MainWindowController] contentViewController assigned")
         
         // Set up delegates
         setupDelegates()
         paneContainer.setFileDelegate(self)
-        print("[MainWindowController] Delegates configured")
         
         // Apply split positions
         applyInitialSplitPositions()
@@ -190,20 +218,22 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         }
 
         guard totalWidth > 0 else {
-            // Window geometry may not be finalized yet during early launch.
             DispatchQueue.main.async { [weak self] in
                 self?.applyInitialSplitPositions()
             }
             return
         }
 
-        let sidebarWidth = DesignSystem.Layout.sidebarMinWidth
-        let inspectorWidth = DesignSystem.Layout.inspectorMinWidth
-        let minimumContentWidth: CGFloat = 400
-
+        // Sidebar gets a comfortable 220px (between min 200 and max 300)
+        let sidebarWidth: CGFloat = 220
         splitView.setPosition(sidebarWidth, ofDividerAt: 0)
-        let rightDivider = max(sidebarWidth + minimumContentWidth, totalWidth - inspectorWidth)
-        splitView.setPosition(rightDivider, ofDividerAt: 1)
+
+        // If inspector is collapsed, content takes all remaining space
+        if !inspectorItem.isCollapsed {
+            let inspectorWidth: CGFloat = 280
+            let rightDivider = max(sidebarWidth + 400, totalWidth - inspectorWidth)
+            splitView.setPosition(rightDivider, ofDividerAt: 1)
+        }
     }
     
     private func setupToolbar() {
@@ -385,11 +415,9 @@ extension MainWindowController: NSToolbarDelegate {
             .flexibleSpace,
             .init("navigation"),
             .init("viewMode"),
-            .init("iconSizeSlider"),
             .init("flattened"),
             .flexibleSpace,
             .init("search"),
-            .flexibleSpace,
             .init("inspector")
         ]
     }
@@ -430,13 +458,19 @@ extension MainWindowController: NSToolbarDelegate {
         backItem.target = self
         backItem.action = #selector(goBack(_:))
         
+        let forwardItem = NSToolbarItem(itemIdentifier: .init("forward"))
+        forwardItem.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Forward")
+        forwardItem.target = self
+        forwardItem.action = #selector(goForward(_:))
+        
         let upItem = NSToolbarItem(itemIdentifier: .init("up"))
         upItem.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Up")
         upItem.target = self
         upItem.action = #selector(goUp(_:))
         
         let group = NSToolbarItemGroup(itemIdentifier: .init("navigation"))
-        group.subitems = [backItem, upItem]
+        group.subitems = [backItem, forwardItem, upItem]
+        group.selectionMode = .momentary
         return group
     }
     
@@ -445,8 +479,8 @@ extension MainWindowController: NSToolbarDelegate {
         
         let segmented = NSSegmentedControl(
             images: [
-                NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "List")!,
                 NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "Grid")!,
+                NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "List")!,
                 NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Columns")!
             ],
             trackingMode: .selectOne,
@@ -454,9 +488,11 @@ extension MainWindowController: NSToolbarDelegate {
             action: #selector(viewModeChanged)
         )
         
+        segmented.segmentStyle = .separated
+        
         switch displayMode {
-        case .list: segmented.selectedSegment = 0
-        case .grid: segmented.selectedSegment = 1
+        case .list: segmented.selectedSegment = 1
+        case .grid: segmented.selectedSegment = 0
         case .columns: segmented.selectedSegment = 2
         }
         
@@ -523,6 +559,12 @@ extension MainWindowController: NSToolbarDelegate {
     // MARK: - Actions
     @objc func goBack(_ sender: Any?) {
         // Implement history
+        paneContainer.activeFileListController()?.goBack()
+    }
+    
+    @objc func goForward(_ sender: Any?) {
+        // Implement forward history
+        paneContainer.activeFileListController()?.goForward()
     }
     
     @objc func goUp(_ sender: Any?) {
@@ -620,6 +662,10 @@ extension MainWindowController: NSToolbarDelegate {
     private func applySearch(_ query: String) {
         searchField?.stringValue = query
         paneContainer.activeFileListController()?.search(query: query)
+    }
+
+    func runAutomationSearch(_ query: String) {
+        applySearch(query)
     }
     
     @objc private func searchChanged(_ sender: NSSearchField) {
@@ -743,9 +789,25 @@ extension MainWindowController: NSToolbarDelegate {
     }
 }
 
+// MARK: - Homepage Switching
+extension MainWindowController {
+    func showHomepage() {
+        guard !isShowingHomepage else { return }
+        isShowingHomepage = true
+        contentItem.viewController = homepageController
+    }
+    
+    func showFileBrowser() {
+        guard isShowingHomepage else { return }
+        isShowingHomepage = false
+        contentItem.viewController = paneContainer
+    }
+}
+
 // MARK: - Sidebar Delegate
 extension MainWindowController: ModernSidebarDelegate {
     func sidebar(_ sidebar: ModernSidebarView, didSelectURL url: URL, flattened: Bool, searchQuery: String?) {
+        showFileBrowser()
         if flattened {
             setFlattenedMode(true)
         }
@@ -757,6 +819,10 @@ extension MainWindowController: ModernSidebarDelegate {
     
     func sidebarDidToggleFlattened(_ sidebar: ModernSidebarView, enabled: Bool) {
         setFlattenedMode(enabled)
+    }
+    
+    func sidebarDidSelectMyComputer(_ sidebar: ModernSidebarView) {
+        showHomepage()
     }
 }
 

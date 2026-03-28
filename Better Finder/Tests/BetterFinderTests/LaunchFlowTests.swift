@@ -25,9 +25,6 @@ final class LaunchFlowTests: XCTestCase {
         for controller in delegate.mainWindowControllers {
             controller.close()
         }
-        for controller in delegate.metalShellWindowControllers {
-            controller.close()
-        }
     }
 
     func testShowMainWindowBuildsConfiguredStandardWindow() {
@@ -38,7 +35,6 @@ final class LaunchFlowTests: XCTestCase {
         drainMainRunLoop()
 
         XCTAssertEqual(delegate.mainWindowControllers.count, 1)
-        XCTAssertEqual(delegate.metalShellWindowControllers.count, 0)
 
         guard let controller = delegate.mainWindowControllers.first else {
             XCTFail("Expected a main window controller after launch path")

@@ -41,7 +41,7 @@ final class PaneContainerController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = DesignSystem.Colors.background.nsColor.cgColor
+        view.layer?.backgroundColor = DesignSystem.Colors.background.cgColor
         
         addChild(splitController)
         splitController.view.translatesAutoresizingMaskIntoConstraints = false

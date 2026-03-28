@@ -30,8 +30,8 @@ class LoadingOverlay: NSView {
         blurView.addSubview(progressIndicator)
         
         // Label
-        label.font = DesignSystem.Typography.bodyMedium.nsFont
-        label.textColor = DesignSystem.Colors.textSecondary.nsColor
+        label.font = DesignSystem.Typography.bodyMedium
+        label.textColor = DesignSystem.Colors.textSecondary
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         blurView.addSubview(label)

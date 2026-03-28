@@ -20,7 +20,7 @@ class OnboardingWindowController: NSWindowController {
         )
         window.center()
         window.title = "Welcome to Better Finder"
-        window.backgroundColor = DesignSystem.Colors.surfaceBase.nsColor
+        window.backgroundColor = DesignSystem.Colors.surfaceBase
         
         // Make sure window appears in front
         window.level = .normal
@@ -48,8 +48,8 @@ class OnboardingWindowController: NSWindowController {
         guard let contentView = window?.contentView else { return }
         
         // Title
-        titleLabel.font = DesignSystem.Typography.display.nsFont
-        titleLabel.textColor = DesignSystem.Colors.textPrimary.nsColor
+        titleLabel.font = DesignSystem.Typography.display
+        titleLabel.textColor = DesignSystem.Colors.textPrimary
         titleLabel.alignment = .center
 
         // Features
@@ -68,8 +68,8 @@ class OnboardingWindowController: NSWindowController {
         permTitle.font = .systemFont(ofSize: 14, weight: .bold)
         
         descriptionLabel.stringValue = "Better Finder needs Full Disk Access to power its deep search engine."
-        descriptionLabel.font = DesignSystem.Typography.bodyLarge.nsFont
-        descriptionLabel.textColor = DesignSystem.Colors.textSecondary.nsColor
+        descriptionLabel.font = DesignSystem.Typography.bodyLarge
+        descriptionLabel.textColor = DesignSystem.Colors.textSecondary
         descriptionLabel.alignment = .center
         descriptionLabel.cell?.wraps = true
         descriptionLabel.maximumNumberOfLines = 0
@@ -85,8 +85,8 @@ class OnboardingWindowController: NSWindowController {
         checkStatusButton.target = self
         checkStatusButton.action = #selector(checkStatus)
         
-        statusLabel.font = DesignSystem.Typography.labelSmall.nsFont
-        statusLabel.textColor = DesignSystem.Colors.textTertiary.nsColor
+        statusLabel.font = DesignSystem.Typography.labelSmall
+        statusLabel.textColor = DesignSystem.Colors.textTertiary
         statusLabel.alignment = .center
 
         let mainStack = NSStackView(views: [titleLabel, featuresStack, permTitle, descriptionLabel, grantButton, checkStatusButton, statusLabel])
@@ -115,7 +115,7 @@ class OnboardingWindowController: NSWindowController {
         let imageView = NSImageView()
         let config = NSImage.SymbolConfiguration(pointSize: 24, weight: .regular)
         imageView.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-        imageView.contentTintColor = DesignSystem.Colors.primary.nsColor
+        imageView.contentTintColor = DesignSystem.Colors.primary
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.widthAnchor.constraint(equalToConstant: 30).isActive = true
         imageView.heightAnchor.constraint(equalToConstant: 30).isActive = true

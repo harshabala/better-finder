@@ -19,7 +19,7 @@ class ModernPathBar: NSView {
     
     private func setupViews() {
         wantsLayer = true
-        layer?.backgroundColor = DesignSystem.Colors.surfaceBase.nsColor.cgColor
+        layer?.backgroundColor = .clear
         
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
@@ -40,7 +40,7 @@ class ModernPathBar: NSView {
         flattenButton.setButtonType(.toggle)
         flattenButton.isBordered = false
         flattenButton.image = NSImage(systemSymbolName: "square.stack.3d.down.right", accessibilityDescription: "Flattened")
-        flattenButton.contentTintColor = DesignSystem.Colors.textSecondary.nsColor
+        flattenButton.contentTintColor = DesignSystem.Colors.textSecondary
         flattenButton.target = self
         flattenButton.action = #selector(flattenToggled)
         flattenButton.toolTip = "Flattened Folder Mode"
@@ -74,8 +74,8 @@ class ModernPathBar: NSView {
     func setFlattenedEnabled(_ enabled: Bool) {
         flattenButton.state = enabled ? .on : .off
         flattenButton.contentTintColor = enabled
-            ? DesignSystem.Colors.primary.nsColor
-            : DesignSystem.Colors.textSecondary.nsColor
+            ? DesignSystem.Colors.primary
+            : DesignSystem.Colors.textSecondary
     }
     
     private func rebuildPath() {
@@ -113,7 +113,8 @@ class ModernPathBar: NSView {
             if !isLast {
                 let chevron = NSImageView()
                 chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
-                chevron.contentTintColor = DesignSystem.Colors.textTertiary.nsColor
+                chevron.contentTintColor = .secondaryLabelColor
+                chevron.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
                 stackView.addArrangedSubview(chevron)
             }
         }
@@ -141,24 +142,17 @@ class PathSegmentView: NSView {
         super.init(frame: .zero)
         
         label.stringValue = name
-        label.font = isLast
-            ? DesignSystem.Typography.bodyMedium.nsFont.withWeight(.semibold)
-            : DesignSystem.Typography.bodySmall.nsFont
-        label.textColor = isLast
-            ? DesignSystem.Colors.textPrimary.nsColor
-            : DesignSystem.Colors.textSecondary.nsColor
+        label.font = NSFont.systemFont(ofSize: 11)
+        label.textColor = isLast ? .labelColor : .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         
         addSubview(label)
         
-        wantsLayer = true
-        layer?.cornerRadius = DesignSystem.Radius.sm
-        
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: topAnchor, constant: DesignSystem.Spacing.xxs),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DesignSystem.Spacing.xs),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -DesignSystem.Spacing.xs),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -DesignSystem.Spacing.xxs)
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
         ])
         
         setupTracking()
@@ -204,7 +198,7 @@ class PathSegmentView: NSView {
             return
         }
         layer?.backgroundColor = isHovered
-            ? DesignSystem.Colors.surfaceHover.nsColor.cgColor
+            ? DesignSystem.Colors.surfaceHover.cgColor
             : NSColor.clear.cgColor
     }
 }

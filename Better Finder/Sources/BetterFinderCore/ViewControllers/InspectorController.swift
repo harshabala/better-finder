@@ -12,7 +12,7 @@ class InspectorController: NSViewController {
     override func loadView() {
         view = containerView
         view.wantsLayer = true
-        view.layer?.backgroundColor = DesignSystem.Colors.surfaceBase.nsColor.cgColor
+        view.layer?.backgroundColor = DesignSystem.Colors.surfaceBase.cgColor
     }
     
     override func viewDidLoad() {
@@ -79,13 +79,13 @@ class InspectorController: NSViewController {
         row.spacing = DesignSystem.Spacing.sm
         
         let labelView = NSTextField(labelWithString: label + ":")
-        labelView.font = DesignSystem.Typography.labelMedium.nsFont
-        labelView.textColor = DesignSystem.Colors.textSecondary.nsColor
+        labelView.font = DesignSystem.Typography.labelMedium
+        labelView.textColor = DesignSystem.Colors.textSecondary
         labelView.setContentHuggingPriority(.required, for: .horizontal)
         
         let valueView = NSTextField(labelWithString: value)
-        valueView.font = DesignSystem.Typography.bodyMedium.nsFont
-        valueView.textColor = DesignSystem.Colors.textPrimary.nsColor
+        valueView.font = DesignSystem.Typography.bodyMedium
+        valueView.textColor = DesignSystem.Colors.textPrimary
         valueView.lineBreakMode = .byTruncatingMiddle
         
         row.addArrangedSubview(labelView)

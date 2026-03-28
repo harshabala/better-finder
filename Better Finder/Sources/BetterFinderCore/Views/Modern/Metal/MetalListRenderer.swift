@@ -64,6 +64,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
     private var lastPrefetchTime: CFTimeInterval = 0
     private var directoryEntryStartTime: CFTimeInterval = 0
     private var isEnteringDirectory: Bool = false
+    private var lastTelemetrySampleTime: CFTimeInterval = 0
 
 
     private struct BatchCounts {
@@ -130,7 +131,6 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         if self.pipelineState == nil {
             let msg = "MetalListRenderer: Warning - Pipeline state is nil. Rendering will be disabled. Shaders missing from bundle?"
             DebugLogger.shared.log(msg)
-            print(msg)
         } else {
              DebugLogger.shared.log("MetalListRenderer: Pipeline created successfully")
         }
@@ -143,8 +143,8 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         var whitePixel: UInt32 = 0xFFFFFFFF
         whiteTexture.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &whitePixel, bytesPerRow: 4)
 
-        self.nameAtlas = MetalGlyphAtlas(device: device, font: DesignSystem.Typography.bodyMedium.nsFont)
-        self.secondaryAtlas = MetalGlyphAtlas(device: device, font: DesignSystem.Typography.bodySmall.nsFont)
+        self.nameAtlas = MetalGlyphAtlas(device: device, font: DesignSystem.Typography.bodyMedium)
+        self.secondaryAtlas = MetalGlyphAtlas(device: device, font: DesignSystem.Typography.bodySmall)
         self.iconAtlas = MetalIconAtlas(device: device)
         self.thumbnailAtlas = MetalThumbnailAtlas(device: device)
 
@@ -186,13 +186,52 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         // Record frame metrics
         let frameDuration = CACurrentMediaTime() - frameStart
         frameMetrics.recordFrame(duration: frameDuration)
+        emitFrameTelemetrySampleIfNeeded(at: frameStart)
         
         // Log stalls in debug builds
         #if DEBUG
         if frameDuration > 0.016 {
-            print("[MetalListRenderer] Stall: \(String(format: "%.2f", frameDuration * 1000))ms (dropped frame)")
+            DebugLogger.shared.log("[MetalListRenderer] Stall: \(String(format: "%.2f", frameDuration * 1000))ms (dropped frame)")
         }
         #endif
+    }
+
+    private func emitFrameTelemetrySampleIfNeeded(at timestamp: CFTimeInterval) {
+        guard PerformanceTelemetry.shared.isEnabled else { return }
+        guard frameMetrics.totalFrameCount >= 30 else { return }
+        guard timestamp - lastTelemetrySampleTime >= 2.0 else { return }
+
+        lastTelemetrySampleTime = timestamp
+        let dropRate: Double
+        if frameMetrics.totalFrameCount > 0 {
+            dropRate = Double(frameMetrics.droppedFrameCount) / Double(frameMetrics.totalFrameCount)
+        } else {
+            dropRate = 0
+        }
+
+        let displayModeName: String
+        switch displayMode {
+        case .list:
+            displayModeName = "list"
+        case .grid:
+            displayModeName = "grid"
+        case .columns:
+            displayModeName = "columns"
+        }
+
+        PerformanceTelemetry.shared.recordEvent(
+            "ui.frame.sample",
+            durationMs: frameMetrics.averageFrameTime * 1000,
+            context: [
+                "fps": String(format: "%.2f", frameMetrics.currentFPS),
+                "drop_rate": String(format: "%.4f", dropRate),
+                "dropped_frames": "\(frameMetrics.droppedFrameCount)",
+                "total_frames": "\(frameMetrics.totalFrameCount)",
+                "display_mode": displayModeName,
+                "flattened": isFlattened ? "true" : "false",
+                "file_count": "\(files.count)"
+            ]
+        )
     }
 
     func prepareFrame(delta: CFTimeInterval) {
@@ -270,7 +309,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         guard visibleWidth > 0, visibleHeight > 0 else { return }
 
         let viewportClip = CGRect(x: 0, y: 0, width: visibleWidth, height: visibleHeight)
-        let backgroundColor = DesignSystem.Colors.background.nsColor.toFloat4()
+        let backgroundColor = DesignSystem.Colors.background.toFloat4()
         appendQuad(
             rect: CGRect(x: 0, y: 0, width: visibleWidth, height: visibleHeight),
             texRect: CGRect(x: 0, y: 0, width: 1, height: 1),
@@ -279,11 +318,11 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
             to: &backgroundVertices
         )
 
-        let selectionColor = DesignSystem.Colors.selection.nsColor.toFloat4()
-        let hoverColor = DesignSystem.Colors.surfaceHover.nsColor.toFloat4()
-        let textPrimary = DesignSystem.Colors.textPrimary.nsColor.toFloat4()
-        let textSecondary = DesignSystem.Colors.textSecondary.nsColor.toFloat4()
-        let textTertiary = DesignSystem.Colors.textTertiary.nsColor.toFloat4()
+        let selectionColor = DesignSystem.Colors.selection.toFloat4()
+        let hoverColor = DesignSystem.Colors.surfaceHover.toFloat4()
+        let textPrimary = DesignSystem.Colors.textPrimary.toFloat4()
+        let textSecondary = DesignSystem.Colors.textSecondary.toFloat4()
+        let textTertiary = DesignSystem.Colors.textTertiary.toFloat4()
 
         var visibleMinIndex = 0
         var visibleMaxIndex = max(0, files.count - 1)
@@ -342,7 +381,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
                     if iconStyle == .monotone {
                         let config = NSImage.SymbolConfiguration(pointSize: DesignSystem.Layout.iconSizeMedium, weight: .regular)
                         icon = icon.withSymbolConfiguration(config) ?? icon
-                        icon = icon.tinted(with: DesignSystem.Colors.textSecondary.nsColor)
+                        icon = icon.tinted(with: DesignSystem.Colors.textSecondary)
                     }
                     let iconKey = iconCacheKey(for: file, style: iconStyle)
                     let iconInfo = iconAtlas.iconInfo(for: iconKey, image: icon, size: gridThumbnailSize)
@@ -434,7 +473,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
                     if iconStyle == .monotone {
                         let config = NSImage.SymbolConfiguration(pointSize: DesignSystem.Layout.iconSizeMedium, weight: .regular)
                         icon = icon.withSymbolConfiguration(config) ?? icon
-                        icon = icon.tinted(with: DesignSystem.Colors.textSecondary.nsColor)
+                        icon = icon.tinted(with: DesignSystem.Colors.textSecondary)
                     }
 
                     let iconKey = iconCacheKey(for: file, style: iconStyle)
@@ -781,19 +820,31 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
     
     // Helper to get static shader methods
     static func makePipeline(device: MTLDevice) -> MTLRenderPipelineState? {
-        // Load from the module bundle (required for SwiftPM packages)
-        guard let library = try? device.makeDefaultLibrary(bundle: Bundle.module) else {
-            let msg = "MetalListRenderer: Failed to load Metal library from module bundle. Check Package.swift resources."
-            DebugLogger.shared.log(msg)
-            print("MetalListRenderer: Failed to load Metal library from module bundle.")
-            print("MetalListRenderer: Shaders.metal must be in BetterFinderCore module resources.")
+        // Try SPM resource bundle first, then main bundle, then default library
+        let library: MTLLibrary? = {
+            let bundleName = "BetterFinder_BetterFinderCore"
+            let candidates = [
+                Bundle.main.resourceURL,
+                Bundle.main.bundleURL
+            ]
+            for candidate in candidates {
+                if let bundleURL = candidate?.appendingPathComponent(bundleName + ".bundle"),
+                   let resourceBundle = Bundle(url: bundleURL),
+                   let lib = try? device.makeDefaultLibrary(bundle: resourceBundle) {
+                    return lib
+                }
+            }
+            return device.makeDefaultLibrary()
+        }()
+
+        guard let library else {
+            DebugLogger.shared.log("MetalListRenderer: Failed to load Metal library from any bundle.")
             return nil
         }
         
         guard let vertexFunction = library.makeFunction(name: "list_vertex"),
               let fragmentFunction = library.makeFunction(name: "list_fragment") else {
             DebugLogger.shared.log("MetalListRenderer: Failed to find shader functions 'list_vertex' or 'list_fragment'.")
-            print("MetalListRenderer: Failed to find shader functions 'list_vertex' or 'list_fragment'.")
             return nil
         }
         
@@ -812,7 +863,7 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         do {
             return try device.makeRenderPipelineState(descriptor: desc)
         } catch {
-            print("MetalListRenderer: Pipeline creation failed: \(error)")
+            DebugLogger.shared.log("MetalListRenderer: Pipeline creation failed: \(error)")
             return nil
         }
     }

@@ -49,7 +49,7 @@ final class GoToWindowController: NSWindowController, NSTableViewDataSource, NST
         
         searchField.placeholderString = "Go to folder"
         searchField.focusRingType = .none
-        searchField.font = DesignSystem.Typography.bodyMedium.nsFont
+        searchField.font = DesignSystem.Typography.bodyMedium
         searchField.sendsSearchStringImmediately = true
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
@@ -167,8 +167,8 @@ final class GoToWindowController: NSWindowController, NSTableViewDataSource, NST
             
             let title = NSTextField(labelWithString: "")
             title.translatesAutoresizingMaskIntoConstraints = false
-            title.font = DesignSystem.Typography.bodyMedium.nsFont
-            title.textColor = DesignSystem.Colors.textPrimary.nsColor
+            title.font = DesignSystem.Typography.bodyMedium
+            title.textColor = DesignSystem.Colors.textPrimary
             cell?.addSubview(title)
             cell?.textField = title
             

@@ -54,7 +54,7 @@ final class CommandPaletteWindowController: NSWindowController, NSTableViewDataS
         contentView.addSubview(visualView)
         
         searchField.placeholderString = "Search commands or files"
-        searchField.font = DesignSystem.Typography.bodyMedium.nsFont
+        searchField.font = DesignSystem.Typography.bodyMedium
         searchField.focusRingType = .none
         searchField.sendsSearchStringImmediately = true
         searchField.sendsWholeSearchString = false
@@ -175,13 +175,13 @@ final class CommandPaletteWindowController: NSWindowController, NSTableViewDataS
             
             let title = NSTextField(labelWithString: "")
             title.translatesAutoresizingMaskIntoConstraints = false
-            title.font = DesignSystem.Typography.bodyMedium.nsFont
-            title.textColor = DesignSystem.Colors.textPrimary.nsColor
+            title.font = DesignSystem.Typography.bodyMedium
+            title.textColor = DesignSystem.Colors.textPrimary
             
             let shortcut = NSTextField(labelWithString: "")
             shortcut.translatesAutoresizingMaskIntoConstraints = false
-            shortcut.font = DesignSystem.Typography.bodySmall.nsFont
-            shortcut.textColor = DesignSystem.Colors.textTertiary.nsColor
+            shortcut.font = DesignSystem.Typography.bodySmall
+            shortcut.textColor = DesignSystem.Colors.textTertiary
             shortcut.alignment = .right
             
             cell?.addSubview(title)
@@ -270,13 +270,13 @@ final class CommandPaletteWindowController: NSWindowController, NSTableViewDataS
 
 final class PaletteRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
-        DesignSystem.Colors.selection.nsColor.setFill()
+        DesignSystem.Colors.selection.setFill()
         let rect = bounds.insetBy(dx: 6, dy: 2)
         NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
     }
     
     override func drawBackground(in dirtyRect: NSRect) {
-        DesignSystem.Colors.surfaceBase.nsColor.setFill()
+        DesignSystem.Colors.surfaceBase.setFill()
         dirtyRect.fill()
     }
 }

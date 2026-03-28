@@ -1,7 +1,7 @@
 import AppKit
 import MetalKit
 
-final class MetalFileListView: NSView, FileListViewProtocol {
+final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     weak var delegate: ModernFileListDelegate?
 
     private let headerView = FileListHeaderView()
@@ -33,7 +33,9 @@ final class MetalFileListView: NSView, FileListViewProtocol {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.backgroundColor = DesignSystem.Colors.background.nsColor.cgColor
+        layer?.backgroundColor = DesignSystem.Colors.background.cgColor
+
+        registerForDraggedTypes([.fileURL])
 
         headerView.translatesAutoresizingMaskIntoConstraints = false
         headerView.setShowsPath(isFlattened)
@@ -184,6 +186,38 @@ final class MetalFileListView: NSView, FileListViewProtocol {
         }
     }
 
+    func goBack() {
+        delegate?.fileListDidRequestGoBack(self)
+    }
+
+    func goForward() {
+        delegate?.fileListDidRequestGoForward(self)
+    }
+
+    func selectAll() {
+        interaction.selectAll()
+        renderer.selectedIndices = interaction.selectedIndices
+        delegate?.fileListDidChangeSelection(self)
+    }
+
+    // MARK: - Dragging Destination
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return delegate?.fileList(self, validateDrop: sender) ?? []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        return delegate?.fileList(self, acceptDrop: sender) ?? false
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        switch context {
+        case .outsideApplication:
+            return [.copy, .move]
+        default:
+            return [.move]
+        }
+    }
+
     // MARK: - Input
     private func handleMouseDown(_ event: NSEvent) {
         let point = mtkView.convert(event.locationInWindow, from: nil)
@@ -232,6 +266,14 @@ final class MetalFileListView: NSView, FileListViewProtocol {
             renderer.selectedIndices = interaction.selectedIndices
             delegate?.fileListDidChangeSelection(self)
         }
+        
+        // Start dragging session if needed
+        if !result.selectionChanged && !selectedFiles().isEmpty && !interaction.marqueeRectExists() {
+            let selected = selectedFiles()
+            let items = selected.map { NSDraggingItem(pasteboardWriter: $0.url as NSURL) }
+            beginDraggingSession(with: items, event: event, source: self)
+        }
+        
         renderer.marqueeRect = result.marqueeRect
     }
 

@@ -3,8 +3,9 @@ import AppKit
 final class ModernFileListView: NSView {
 
     // MARK: - UI Components
-    private let headerView = FileListHeaderView()
-    private let scrollView = NSScrollView()
+    private let listScrollView = NSScrollView()
+    private let tableView = NSTableView()
+    private let gridScrollView = NSScrollView()
     private let collectionView = FileListCollectionView()
     private let collectionLayout = NSCollectionViewFlowLayout()
 
@@ -21,12 +22,15 @@ final class ModernFileListView: NSView {
     private var pendingLayoutInvalidation = false
     private var lastLayoutWidth: CGFloat = -1
     private var lastLayoutMode: FileListDisplayMode = .list
+    private var layoutDebounceItem: DispatchWorkItem?
 
     private var sortDescriptor: NSSortDescriptor? = NSSortDescriptor(
         key: "name",
         ascending: true,
         selector: #selector(NSString.localizedStandardCompare(_:))
     )
+    
+    private var tagPopover: TagEditorPopover?
 
     // MARK: - Init
     override init(frame: NSRect) {
@@ -38,55 +42,106 @@ final class ModernFileListView: NSView {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.backgroundColor = DesignSystem.Colors.background.nsColor.cgColor
+        layer?.backgroundColor = DesignSystem.Colors.background.cgColor
 
-        headerView.translatesAutoresizingMaskIntoConstraints = false
-        headerView.setShowsPath(isFlattened)
-        addSubview(headerView)
+        registerForDraggedTypes([.fileURL])
 
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.drawsBackground = false
-        addSubview(scrollView)
+        setupTableView()
+        setupCollectionView()
+        
+        // Initial visibility
+        updateViewVisibility()
+    }
+
+    private func setupTableView() {
+        listScrollView.translatesAutoresizingMaskIntoConstraints = false
+        listScrollView.hasVerticalScroller = true
+        listScrollView.hasHorizontalScroller = true
+        listScrollView.autohidesScrollers = true
+        listScrollView.drawsBackground = false
+        addSubview(listScrollView)
+
+        tableView.delegate = self
+        tableView.dataSource = self
+        tableView.usesAlternatingRowBackgroundColors = true
+        tableView.allowsMultipleSelection = true
+        tableView.intercellSpacing = NSSize(width: 8, height: 2)
+        tableView.rowHeight = 24
+        tableView.gridStyleMask = []
+        tableView.backgroundColor = .clear
+        
+        let nameCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Name"))
+        nameCol.title = "Name"
+        nameCol.minWidth = 100
+        nameCol.resizingMask = .autoresizingMask
+        tableView.addTableColumn(nameCol)
+
+        let dateCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("DateModified"))
+        dateCol.title = "Date Modified"
+        dateCol.width = 150
+        dateCol.minWidth = 150
+        dateCol.maxWidth = 150
+        tableView.addTableColumn(dateCol)
+
+        let kindCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Kind"))
+        kindCol.title = "Kind"
+        kindCol.width = 120
+        kindCol.minWidth = 120
+        kindCol.maxWidth = 120
+        tableView.addTableColumn(kindCol)
+
+        let sizeCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Size"))
+        sizeCol.title = "Size"
+        sizeCol.width = 80
+        sizeCol.minWidth = 80
+        sizeCol.maxWidth = 80
+        sizeCol.headerCell.alignment = .right
+        tableView.addTableColumn(sizeCol)
+
+        listScrollView.documentView = tableView
+        
+        NSLayoutConstraint.activate([
+            listScrollView.topAnchor.constraint(equalTo: topAnchor),
+            listScrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            listScrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            listScrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    private func setupCollectionView() {
+        gridScrollView.translatesAutoresizingMaskIntoConstraints = false
+        gridScrollView.hasVerticalScroller = true
+        gridScrollView.autohidesScrollers = true
+        gridScrollView.drawsBackground = false
+        addSubview(gridScrollView)
 
         collectionLayout.scrollDirection = .vertical
-        collectionLayout.minimumLineSpacing = 2
-        collectionLayout.minimumInteritemSpacing = 0
-        collectionLayout.sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+        collectionLayout.itemSize = NSSize(width: 120, height: 100)
+        collectionLayout.minimumLineSpacing = 20
+        collectionLayout.minimumInteritemSpacing = 16
+        collectionLayout.sectionInset = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
 
         collectionView.collectionViewLayout = collectionLayout
         collectionView.isSelectable = true
         collectionView.allowsMultipleSelection = true
-        collectionView.backgroundColors = [DesignSystem.Colors.background.nsColor]
-        collectionView.frame = scrollView.bounds
-        collectionView.autoresizingMask = [.width, .height]
+        collectionView.backgroundColors = [.clear]
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.register(FileListItem.self, forItemWithIdentifier: FileListItem.identifier)
-        collectionView.registerForDraggedTypes([.fileURL])
-        collectionView.keyHandler = { [weak self] event in
-            self?.handleKeyDown(event) ?? false
-        }
-        collectionView.mouseDownHandler = { [weak self] event in
-            self?.handleMouseDown(event)
-        }
-
-        scrollView.documentView = collectionView
-
-        headerHeightConstraint = headerView.heightAnchor.constraint(equalToConstant: 24)
-        headerHeightConstraint?.isActive = true
+        
+        gridScrollView.documentView = collectionView
 
         NSLayoutConstraint.activate([
-            headerView.topAnchor.constraint(equalTo: topAnchor),
-            headerView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: trailingAnchor),
-
-            scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
+            gridScrollView.topAnchor.constraint(equalTo: topAnchor),
+            gridScrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            gridScrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            gridScrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+    }
+
+    private func updateViewVisibility() {
+        listScrollView.isHidden = (displayMode != .list)
+        gridScrollView.isHidden = (displayMode != .grid)
     }
 
     override func layout() {
@@ -95,66 +150,27 @@ final class ModernFileListView: NSView {
         isApplyingLayout = true
         defer { isApplyingLayout = false }
 
-        let width = sanitizedDimension(
-            bounds.width,
-            fallback: scrollView.contentSize.width,
-            upperBound: 16_384
-        )
-        let widthChanged = abs(width - lastLayoutWidth) >= 1
+        let width = bounds.width
+        guard width > 0 else { return }
+        
         let modeChanged = displayMode != lastLayoutMode
+        let widthChanged = abs(width - lastLayoutWidth) >= 1
+        
         guard widthChanged || modeChanged else { return }
         lastLayoutWidth = width
         lastLayoutMode = displayMode
 
-        var didChangeItemSize = false
-        switch displayMode {
-        case .list, .columns:
-            let itemHeight = sanitizedDimension(
-                DesignSystem.Layout.rowHeight,
-                fallback: 44,
-                upperBound: 1_024
-            )
-            collectionLayout.minimumLineSpacing = 2
-            collectionLayout.minimumInteritemSpacing = 0
-            collectionLayout.sectionInset = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-            didChangeItemSize = applyLayoutItemSize(width: width, height: itemHeight)
-        case .grid:
-            let inset: CGFloat = 16
-            let spacing: CGFloat = 16
-            let targetWidth = min(
-                512,
-                max(
-                    48,
-                    sanitizedDimension(
-                        SettingsManager.shared.gridIconSize,
-                        fallback: 140,
-                        upperBound: 512
-                    )
-                )
-            )
-            let available = sanitizedDimension(
-                width - inset * 2,
-                fallback: width,
-                upperBound: 16_384
-            )
-            let columns = max(1, Int((available + spacing) / (targetWidth + spacing)))
-            let usedSpacing = CGFloat(columns - 1) * spacing
-            let actualWidth = sanitizedDimension(
-                (available - usedSpacing) / CGFloat(columns),
-                fallback: targetWidth,
-                upperBound: 1_024
-            )
-            let itemHeight = sanitizedDimension(
-                actualWidth + 28,
-                fallback: 64,
-                upperBound: 2_048
-            )
-            collectionLayout.minimumLineSpacing = spacing
-            collectionLayout.minimumInteritemSpacing = spacing
-            collectionLayout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
-            didChangeItemSize = applyLayoutItemSize(width: actualWidth, height: itemHeight)
+        if displayMode == .grid {
+            updateGridLayout(width: width)
         }
-        if didChangeItemSize {
+    }
+
+    private func updateGridLayout(width: CGFloat) {
+        let itemWidth: CGFloat = 120
+        let itemHeight: CGFloat = 100
+        
+        if collectionLayout.itemSize.width != itemWidth || collectionLayout.itemSize.height != itemHeight {
+            collectionLayout.itemSize = NSSize(width: itemWidth, height: itemHeight)
             requestLayoutInvalidation()
         }
     }
@@ -162,41 +178,83 @@ final class ModernFileListView: NSView {
     // MARK: - Public API
     func setFiles(_ files: [FileMetadata]) {
         self.files = sort(files: files, descriptor: sortDescriptor)
+        tableView.reloadData()
         collectionView.reloadData()
     }
 
     func setFlattened(_ enabled: Bool, baseDirectory: URL) {
         isFlattened = enabled
         self.baseDirectory = baseDirectory
-        headerView.setShowsPath(enabled)
+        tableView.reloadData()
         collectionView.reloadData()
     }
 
     func setDisplayMode(_ mode: FileListDisplayMode) {
         displayMode = mode
-        headerView.isHidden = (mode == .grid)
-        headerHeightConstraint?.constant = (mode == .grid) ? 0 : 24
+        updateViewVisibility()
         needsLayout = true
-        requestLayoutInvalidation()
+        if mode == .grid {
+            requestLayoutInvalidation()
+        }
     }
 
     func selectedFile() -> FileMetadata? {
-        guard let index = collectionView.selectionIndexPaths.first?.item,
-              index >= 0, index < files.count else { return nil }
-        return files[index]
+        if displayMode == .list {
+            let row = tableView.selectedRow
+            guard row >= 0, row < files.count else { return nil }
+            return files[row]
+        } else {
+            guard let index = collectionView.selectionIndexPaths.first?.item,
+                  index >= 0, index < files.count else { return nil }
+            return files[index]
+        }
     }
 
     func selectedFiles() -> [FileMetadata] {
-        let indices = collectionView.selectionIndexPaths.map { $0.item }
-        return indices.compactMap { idx in
-            guard idx >= 0 && idx < files.count else { return nil }
-            return files[idx]
+        if displayMode == .list {
+            let rows = tableView.selectedRowIndexes
+            return rows.compactMap { idx in
+                guard idx >= 0 && idx < files.count else { return nil }
+                return files[idx]
+            }
+        } else {
+            let indices = collectionView.selectionIndexPaths.map { $0.item }
+            return indices.compactMap { idx in
+                guard idx >= 0 && idx < files.count else { return nil }
+                return files[idx]
+            }
+        }
+    }
+    
+    func goBack() {
+        delegate?.fileListDidRequestGoBack(self)
+    }
+    
+    func goForward() {
+        delegate?.fileListDidRequestGoForward(self)
+    }
+
+    func selectAll() {
+        if displayMode == .list {
+            tableView.selectAll(nil)
+        } else {
+            collectionView.selectAll(nil)
         }
     }
 
     func resetFiles() {
         files.removeAll()
+        tableView.reloadData()
         collectionView.reloadData()
+    }
+
+    // MARK: - Dragging Destination
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return delegate?.fileList(self, validateDrop: sender) ?? []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        return delegate?.fileList(self, acceptDrop: sender) ?? false
     }
 
     func appendFiles(_ newFiles: [FileMetadata]) {
@@ -240,10 +298,8 @@ final class ModernFileListView: NSView {
         }
 
         files = merged
-        let indexPaths = inserted.map { IndexPath(item: $0, section: 0) }
-        collectionView.performBatchUpdates {
-            collectionView.insertItems(at: Set(indexPaths))
-        }
+        tableView.reloadData()
+        collectionView.reloadData()
     }
 
     // MARK: - Sorting
@@ -308,36 +364,64 @@ final class ModernFileListView: NSView {
     }
 
     private func handleMouseDown(_ event: NSEvent) {
-        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.shift) {
-            mouseSelectionTriggered = false
-        } else {
-            mouseSelectionTriggered = true
-        }
+        mouseSelectionTriggered = true
     }
 
-    // MARK: - Context Menu
+    // MARK: - TableView DataSource & Delegate
+}
+
+extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        return files.count
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard row >= 0 && row < files.count else { return nil }
+        return files[row].url as NSURL
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let column = tableColumn, row < files.count else { return nil }
+        let file = files[row]
+        
+        let identifier = NSUserInterfaceItemIdentifier("FileListTableCell")
+        var cell = tableView.makeView(withIdentifier: identifier, owner: self) as? FileListTableCellView
+        if cell == nil {
+            cell = FileListTableCellView()
+            cell?.identifier = identifier
+        }
+        
+        cell?.configure(file: file, columnId: column.identifier.rawValue)
+        return cell
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        delegate?.fileListDidChangeSelection(self)
+        if mouseSelectionTriggered && SettingsManager.shared.openOnSingleClick {
+            delegate?.fileListDidRequestOpenSelection(self)
+        }
+        mouseSelectionTriggered = false
+    }
     override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
-        let collectionPoint = collectionView.convert(point, from: self)
-        guard let indexPath = collectionView.indexPathForItem(at: collectionPoint) else { return nil }
-        contextIndex = indexPath.item
-        collectionView.selectItems(at: [indexPath], scrollPosition: [])
-
-        let file = files[indexPath.item]
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Open", action: #selector(contextOpen), keyEquivalent: "")
-        menu.addItem(withTitle: "Reveal in Finder", action: #selector(contextReveal), keyEquivalent: "")
-        menu.addItem(withTitle: "Copy Path", action: #selector(contextCopyPath), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Tags...", action: #selector(contextEditTags), keyEquivalent: "")
-        if file.isDirectory {
-            menu.addItem(.separator())
-            menu.addItem(withTitle: "Search in Folder", action: #selector(contextSearch), keyEquivalent: "")
-            menu.addItem(withTitle: "Pin to Favorites", action: #selector(contextPin), keyEquivalent: "")
-            menu.addItem(withTitle: "Pin as Flattened Root", action: #selector(contextPinFlattened), keyEquivalent: "")
+        
+        if displayMode == .list {
+            let row = tableView.row(at: convert(point, to: tableView))
+            guard row >= 0 else { return nil }
+            contextIndex = row
+            if !tableView.isRowSelected(row) {
+                tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+        } else {
+            let collectionPoint = collectionView.convert(point, from: self)
+            guard let indexPath = collectionView.indexPathForItem(at: collectionPoint) else { return nil }
+            contextIndex = indexPath.item
+            if !collectionView.selectionIndexPaths.contains(indexPath) {
+                collectionView.selectItems(at: [indexPath], scrollPosition: [])
+            }
         }
-        menu.items.forEach { $0.target = self }
-        return menu
+
+        return delegate?.fileList(self, menuFor: selectedFiles())
     }
 
     @objc private func contextOpen() {
@@ -369,8 +453,6 @@ final class ModernFileListView: NSView {
         delegate?.fileList(self, pinFlattenedRoot: files[contextIndex])
     }
     
-    private var tagPopover: TagEditorPopover?
-    
     @objc private func contextEditTags() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
         let file = files[contextIndex]
@@ -380,6 +462,19 @@ final class ModernFileListView: NSView {
         
         tagPopover = TagEditorPopover()
         tagPopover?.show(for: [file.url], relativeTo: itemView.bounds, of: itemView)
+    }
+
+    private func tooltip(for file: FileMetadata) -> String {
+        let sizeString = file.isDirectory ? "--" : FileListItemView.tooltipSizeFormatter.string(fromByteCount: file.size)
+        let dateString = FileListItemView.tooltipDateFormatter.localizedString(for: file.modificationDate, relativeTo: Date())
+
+        return [
+            "Name: \(file.name)",
+            "Kind: \(file.type)",
+            "Size: \(sizeString)",
+            "Modified: \(dateString)",
+            "Path: \(file.url.path)"
+        ].joined(separator: "\n")
     }
 }
 
@@ -418,6 +513,7 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
                 self.delegate?.fileList(self, didDoubleClickFile: file)
             }
         )
+        (fileItem.view as? FileListItemView)?.setDisplayMode(displayMode)
         fileItem.view.toolTip = tooltip(for: file)
         return fileItem
     }
@@ -476,19 +572,6 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
                         dropOperation: NSCollectionView.DropOperation) -> Bool {
         delegate?.fileList(self, acceptDrop: draggingInfo) ?? false
     }
-
-    private func tooltip(for file: FileMetadata) -> String {
-        let sizeString = file.isDirectory ? "--" : FileListItemView.tooltipSizeFormatter.string(fromByteCount: file.size)
-        let dateString = FileListItemView.tooltipDateFormatter.localizedString(for: file.modificationDate, relativeTo: Date())
-
-        return [
-            "Name: \(file.name)",
-            "Kind: \(file.type)",
-            "Size: \(sizeString)",
-            "Modified: \(dateString)",
-            "Path: \(file.url.path)"
-        ].joined(separator: "\n")
-    }
 }
 
 private extension ModernFileListView {
@@ -514,31 +597,69 @@ private extension ModernFileListView {
     }
 
     func requestLayoutInvalidation() {
-        guard !pendingLayoutInvalidation else { return }
-        pendingLayoutInvalidation = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.pendingLayoutInvalidation = false
+        layoutDebounceItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.window != nil else { return }
             self.collectionView.collectionViewLayout?.invalidateLayout()
         }
+        layoutDebounceItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: item)
     }
 }
 
-// MARK: - Support Views
-final class FileListCollectionView: NSCollectionView {
-    var keyHandler: ((NSEvent) -> Bool)?
-    var mouseDownHandler: ((NSEvent) -> Void)?
-
-    override func keyDown(with event: NSEvent) {
-        if let handled = keyHandler?(event), handled {
-            return
-        }
-        super.keyDown(with: event)
+final class FileListTableCellView: NSView {
+    private let iconView = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
     }
-
-    override func mouseDown(with event: NSEvent) {
-        mouseDownHandler?(event)
-        super.mouseDown(with: event)
+    
+    required init?(coder: NSCoder) { fatalError() }
+    
+    private func setup() {
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+        
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.isEditable = false
+        label.isBordered = false
+        label.drawsBackground = false
+        label.font = NSFont.systemFont(ofSize: 13)
+        label.textColor = .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        addSubview(label)
+        
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+            
+            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+    
+    func configure(file: FileMetadata, columnId: String) {
+        iconView.isHidden = (columnId != "Name")
+        label.alignment = (columnId == "Size") ? .right : .left
+        
+        switch columnId {
+        case "Name":
+            iconView.image = IconSystem.icon(for: file, style: file.isDirectory ? .colored : .monotone)
+            label.stringValue = file.name
+        case "DateModified":
+            label.stringValue = file.relativeDateString
+        case "Kind":
+            label.stringValue = file.type
+        case "Size":
+            label.stringValue = file.isDirectory ? "--" : file.humanSize
+        default:
+            label.stringValue = ""
+        }
     }
 }
 
@@ -595,6 +716,7 @@ final class FileListItemView: NSView {
     private let actionsStack = NSStackView()
 
     private var showsPath = false
+    private var displayMode: FileListDisplayMode = .grid
     private var baseDirectory: URL?
     private var tracking: NSTrackingArea?
     private var isHovered: Bool = false {
@@ -618,23 +740,25 @@ final class FileListItemView: NSView {
         iconView.imageScaling = .scaleProportionallyUpOrDown
         addSubview(iconView)
 
-        nameLabel.font = DesignSystem.Typography.bodyMedium.nsFont
-        nameLabel.textColor = DesignSystem.Colors.textPrimary.nsColor
+        nameLabel.font = DesignSystem.Typography.bodySmall
+        nameLabel.textColor = DesignSystem.Colors.textPrimary
         nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.alignment = .center
+        nameLabel.maximumNumberOfLines = 2
         addSubview(nameLabel)
 
-        dateLabel.font = DesignSystem.Typography.bodySmall.nsFont
-        dateLabel.textColor = DesignSystem.Colors.textTertiary.nsColor
+        dateLabel.font = DesignSystem.Typography.bodySmall
+        dateLabel.textColor = DesignSystem.Colors.textTertiary
         dateLabel.lineBreakMode = .byTruncatingTail
         addSubview(dateLabel)
 
-        sizeLabel.font = DesignSystem.Typography.bodySmall.nsFont
-        sizeLabel.textColor = DesignSystem.Colors.textSecondary.nsColor
+        sizeLabel.font = DesignSystem.Typography.bodySmall
+        sizeLabel.textColor = DesignSystem.Colors.textSecondary
         sizeLabel.lineBreakMode = .byTruncatingTail
         addSubview(sizeLabel)
 
-        pathLabel.font = DesignSystem.Typography.bodySmall.nsFont
-        pathLabel.textColor = DesignSystem.Colors.textTertiary.nsColor
+        pathLabel.font = DesignSystem.Typography.bodySmall
+        pathLabel.textColor = DesignSystem.Colors.textTertiary
         pathLabel.lineBreakMode = .byTruncatingTail
         addSubview(pathLabel)
 
@@ -645,6 +769,14 @@ final class FileListItemView: NSView {
         actionsStack.addArrangedSubview(iconButton(systemName: "rectangle.split.2x1", action: #selector(openInRightPane)))
         actionsStack.isHidden = true
         addSubview(actionsStack)
+    }
+
+    func setDisplayMode(_ mode: FileListDisplayMode) {
+        displayMode = mode
+        dateLabel.isHidden = (mode == .grid)
+        sizeLabel.isHidden = (mode == .grid)
+        pathLabel.isHidden = (mode == .grid) || !showsPath
+        needsLayout = true
     }
 
     override func updateTrackingAreas() {
@@ -673,25 +805,30 @@ final class FileListItemView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if isSelectedRow {
-            DesignSystem.Colors.selection.nsColor.setFill()
+            DesignSystem.Colors.selection.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 2), xRadius: 6, yRadius: 6).fill()
         } else if isHovered {
-            DesignSystem.Colors.surfaceHover.nsColor.setFill()
+            DesignSystem.Colors.surfaceHover.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 2), xRadius: 6, yRadius: 6).fill()
         }
     }
 
     override func layout() {
         super.layout()
-        let metrics = FileListLayoutMetrics(bounds: bounds, showsPath: showsPath, includeActions: true)
-
-        iconView.frame = metrics.iconFrame
-        nameLabel.frame = metrics.nameFrame
-        dateLabel.frame = metrics.dateFrame
-        sizeLabel.frame = metrics.sizeFrame
-        actionsStack.frame = metrics.actionsFrame
-        pathLabel.frame = metrics.pathFrame
-        pathLabel.isHidden = !showsPath
+        if displayMode == .grid {
+            let iconSize: CGFloat = 64
+            iconView.frame = NSRect(x: (bounds.width - iconSize) / 2, y: bounds.height - iconSize - 4, width: iconSize, height: iconSize)
+            nameLabel.frame = NSRect(x: 4, y: 0, width: bounds.width - 8, height: bounds.height - iconSize - 8)
+        } else {
+            // Old list layout logic (though we use tableView now, this might still be used if someone uses collectionView in list mode)
+            let metrics = FileListLayoutMetrics(bounds: bounds, showsPath: showsPath, includeActions: true)
+            iconView.frame = metrics.iconFrame
+            nameLabel.frame = metrics.nameFrame
+            dateLabel.frame = metrics.dateFrame
+            sizeLabel.frame = metrics.sizeFrame
+            actionsStack.frame = metrics.actionsFrame
+            pathLabel.frame = metrics.pathFrame
+        }
     }
 
     func configure(file: FileMetadata, showsPath: Bool, baseDirectory: URL?) {
@@ -701,7 +838,7 @@ final class FileListItemView: NSView {
         let iconStyle: IconSystem.IconStyle = file.isDirectory ? .colored : .monotone
         iconView.image = IconSystem.icon(for: file, style: iconStyle)
         if iconStyle == .monotone {
-            iconView.contentTintColor = DesignSystem.Colors.textSecondary.nsColor
+            iconView.contentTintColor = DesignSystem.Colors.textSecondary
         } else {
             iconView.contentTintColor = nil
         }
@@ -733,7 +870,7 @@ final class FileListItemView: NSView {
         button.bezelStyle = .texturedRounded
         button.isBordered = false
         button.image = NSImage(systemSymbolName: systemName, accessibilityDescription: nil)
-        button.contentTintColor = DesignSystem.Colors.textTertiary.nsColor
+        button.contentTintColor = DesignSystem.Colors.textTertiary
         button.target = self
         button.action = action
         return button
@@ -744,119 +881,7 @@ final class FileListItemView: NSView {
     @objc private func openInRightPane() { onOpenInRightPane?() }
 }
 
-final class FileListHeaderView: NSView {
-    private let nameLabel = NSTextField(labelWithString: "NAME")
-    private let dateLabel = NSTextField(labelWithString: "DATE MODIFIED")
-    private let sizeLabel = NSTextField(labelWithString: "SIZE")
-    private let pathLabel = NSTextField(labelWithString: "PATH")
-    private var showsPath = false
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        setup()
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    private func setup() {
-        wantsLayer = true
-        layer?.backgroundColor = DesignSystem.Colors.surfaceBase.nsColor.cgColor
-
-        let labels = [nameLabel, dateLabel, sizeLabel, pathLabel]
-        for label in labels {
-            label.font = DesignSystem.Typography.labelSmall.nsFont
-            label.textColor = DesignSystem.Colors.textTertiary.nsColor
-            addSubview(label)
-        }
-        pathLabel.isHidden = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        DesignSystem.Colors.surfaceBase.nsColor.setFill()
-        dirtyRect.fill()
-
-        let lineColor = DesignSystem.Colors.separator.nsColor
-        lineColor.setStroke()
-        let path = NSBezierPath()
-        path.lineWidth = 1
-        path.move(to: NSPoint(x: 0, y: 0.5))
-        path.line(to: NSPoint(x: bounds.width, y: 0.5))
-        path.stroke()
-    }
-
-    override func layout() {
-        super.layout()
-        let metrics = FileListLayoutMetrics(bounds: bounds, showsPath: showsPath, includeActions: false)
-        nameLabel.frame = metrics.nameFrame
-        dateLabel.frame = metrics.dateFrame
-        sizeLabel.frame = metrics.sizeFrame
-        pathLabel.frame = metrics.pathFrame
-        pathLabel.isHidden = !showsPath
-    }
-
-    func setShowsPath(_ show: Bool) {
-        showsPath = show
-        needsLayout = true
-        needsDisplay = true
-    }
-}
-
-struct FileListLayoutMetrics {
-    let bounds: CGRect
-    let showsPath: Bool
-    let includeActions: Bool
-
-    let iconFrame: CGRect
-    let nameFrame: CGRect
-    let dateFrame: CGRect
-    let sizeFrame: CGRect
-    let pathFrame: CGRect
-    let actionsFrame: CGRect
-
-    init(bounds: CGRect, showsPath: Bool, includeActions: Bool) {
-        self.bounds = bounds
-        self.showsPath = showsPath
-        self.includeActions = includeActions
-
-        let leftPadding: CGFloat = 10
-        let rightPadding: CGFloat = 10
-        let iconSize: CGFloat = DesignSystem.Layout.iconSizeMedium
-        let iconSpacing: CGFloat = 8
-        let columnSpacing: CGFloat = 12
-        let dateWidth: CGFloat = 140
-        let sizeWidth: CGFloat = 90
-        let pathWidth: CGFloat = showsPath ? 220 : 0
-        let actionsWidth: CGFloat = includeActions ? 60 : 0
-
-        var rightX = bounds.width - rightPadding
-        if showsPath {
-            let x = rightX - pathWidth
-            pathFrame = CGRect(x: x, y: 0, width: pathWidth, height: bounds.height)
-            rightX = x - columnSpacing
-        } else {
-            pathFrame = .zero
-        }
-
-        let sizeX = rightX - sizeWidth
-        sizeFrame = CGRect(x: sizeX, y: 0, width: sizeWidth, height: bounds.height)
-        rightX = sizeX - columnSpacing
-
-        let dateX = rightX - dateWidth
-        dateFrame = CGRect(x: dateX, y: 0, width: dateWidth, height: bounds.height)
-        rightX = dateX - columnSpacing
-
-        let actionsX = rightX - actionsWidth
-        actionsFrame = CGRect(x: actionsX, y: 0, width: actionsWidth, height: bounds.height)
-        rightX = actionsX - columnSpacing
-
-        let iconX = leftPadding
-        iconFrame = CGRect(x: iconX, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
-
-        let nameX = iconX + iconSize + iconSpacing
-        let nameWidth = max(80, rightX - nameX)
-        nameFrame = CGRect(x: nameX, y: 0, width: nameWidth, height: bounds.height)
-    }
-}
+// Removed duplicate FileListLayoutMetrics
 
 // MARK: - Delegate Protocol
 protocol ModernFileListDelegate: AnyObject {
@@ -865,6 +890,8 @@ protocol ModernFileListDelegate: AnyObject {
     func fileList(_ fileList: FileListViewProtocol, didTriggerPreview file: FileMetadata)
     func fileListDidRequestOpenSelection(_ fileList: FileListViewProtocol)
     func fileListDidRequestGoUp(_ fileList: FileListViewProtocol)
+    func fileListDidRequestGoBack(_ fileList: FileListViewProtocol)
+    func fileListDidRequestGoForward(_ fileList: FileListViewProtocol)
     func fileList(_ fileList: FileListViewProtocol, revealFile file: FileMetadata)
     func fileList(_ fileList: FileListViewProtocol, copyPathFor file: FileMetadata)
     func fileList(_ fileList: FileListViewProtocol, openInSecondaryPane file: FileMetadata)
@@ -874,6 +901,7 @@ protocol ModernFileListDelegate: AnyObject {
     func fileList(_ fileList: FileListViewProtocol, didToggleFlattened enabled: Bool)
     func fileList(_ fileList: FileListViewProtocol, saveFlattenedSearch query: String, root: URL)
     func fileList(_ fileList: FileListViewProtocol, didRequestGetInfo file: FileMetadata)
+    func fileList(_ fileList: FileListViewProtocol, menuFor files: [FileMetadata]) -> NSMenu?
     // Drag & Drop
     func fileList(_ fileList: FileListViewProtocol, validateDrop info: NSDraggingInfo) -> NSDragOperation
     func fileList(_ fileList: FileListViewProtocol, acceptDrop info: NSDraggingInfo) -> Bool
@@ -884,6 +912,8 @@ extension ModernFileListDelegate {
     func fileList(_ fileList: FileListViewProtocol, acceptDrop info: NSDraggingInfo) -> Bool { return false }
     func fileListDidRequestOpenSelection(_ fileList: FileListViewProtocol) {}
     func fileListDidRequestGoUp(_ fileList: FileListViewProtocol) {}
+    func fileListDidRequestGoBack(_ fileList: FileListViewProtocol) {}
+    func fileListDidRequestGoForward(_ fileList: FileListViewProtocol) {}
     func fileList(_ fileList: FileListViewProtocol, revealFile file: FileMetadata) {}
     func fileList(_ fileList: FileListViewProtocol, copyPathFor file: FileMetadata) {}
     func fileList(_ fileList: FileListViewProtocol, openInSecondaryPane file: FileMetadata) {}
@@ -893,4 +923,16 @@ extension ModernFileListDelegate {
     func fileList(_ fileList: FileListViewProtocol, didToggleFlattened enabled: Bool) {}
     func fileList(_ fileList: FileListViewProtocol, saveFlattenedSearch query: String, root: URL) {}
     func fileList(_ fileList: FileListViewProtocol, didRequestGetInfo file: FileMetadata) {}
+    func fileList(_ fileList: FileListViewProtocol, menuFor files: [FileMetadata]) -> NSMenu? { return nil }
+}
+
+// MARK: - CollectionView Subclass
+final class FileListCollectionView: NSCollectionView {
+    override func menu(for event: NSEvent) -> NSMenu? {
+        // Delegate menu handling to the parent view
+        guard let modernView = self.enclosingScrollView?.superview as? ModernFileListView else {
+            return super.menu(for: event)
+        }
+        return modernView.menu(for: event)
+    }
 }

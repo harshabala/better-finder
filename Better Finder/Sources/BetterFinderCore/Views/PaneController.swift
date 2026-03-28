@@ -36,13 +36,13 @@ final class PaneController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = DesignSystem.Colors.background.nsColor.cgColor
+        view.layer?.backgroundColor = DesignSystem.Colors.background.cgColor
         
         borderView.translatesAutoresizingMaskIntoConstraints = false
         borderView.wantsLayer = true
-        borderView.layer?.cornerRadius = 8
+        borderView.layer?.cornerRadius = 0
         borderView.layer?.borderWidth = 0
-        borderView.layer?.borderColor = DesignSystem.Colors.separator.nsColor.cgColor
+        borderView.layer?.borderColor = DesignSystem.Colors.separator.cgColor
         view.addSubview(borderView)
         
         addChild(tabController)
@@ -50,10 +50,10 @@ final class PaneController: NSViewController {
         borderView.addSubview(tabController.view)
         
         NSLayoutConstraint.activate([
-            borderView.topAnchor.constraint(equalTo: view.topAnchor, constant: 6),
-            borderView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
-            borderView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
-            borderView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
+            borderView.topAnchor.constraint(equalTo: view.topAnchor, constant: 0),
+            borderView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 0),
+            borderView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: 0),
+            borderView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: 0),
             
             tabController.view.topAnchor.constraint(equalTo: borderView.topAnchor),
             tabController.view.leadingAnchor.constraint(equalTo: borderView.leadingAnchor),
@@ -94,7 +94,7 @@ final class PaneController: NSViewController {
     
     func setActive(_ active: Bool) {
         borderView.layer?.borderWidth = active ? 1 : 0
-        borderView.layer?.borderColor = (active ? DesignSystem.Colors.separator.nsColor : NSColor.clear).cgColor
+        borderView.layer?.borderColor = (active ? DesignSystem.Colors.separator : NSColor.clear).cgColor
     }
 
     func setFlattenedMode(_ enabled: Bool) {

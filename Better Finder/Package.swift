@@ -8,6 +8,8 @@ let package = Package(
     ],
     products: [
         .executable(name: "BetterFinder", targets: ["BetterFinder"]),
+        .executable(name: "BetterFinderBench", targets: ["BetterFinderBench"]),
+        .executable(name: "BetterFinderKPICheck", targets: ["BetterFinderKPICheck"]),
         .executable(name: "BetterFinderIndexer", targets: ["BetterFinderIndexer"]),
         .executable(name: "BetterFinderIndexerCPP", targets: ["BetterFinderIndexerCPP"]),
         .library(name: "BetterFinderCore", targets: ["BetterFinderCore"])
@@ -17,10 +19,6 @@ let package = Package(
             name: "BetterFinderCore",
             path: "Sources/BetterFinderCore",
             exclude: [
-                "App/AppIcon.png",
-                "Managers/SharedIndexMap 2.swift",
-                "Views/MetalShell/MetalShellRenderer 2.swift",
-                "Views/MetalShell/MetalShellView 2.swift"
             ],
             resources: [
                 .process("App/AppIcon.png"),
@@ -39,6 +37,16 @@ let package = Package(
             name: "BetterFinder",
             dependencies: ["BetterFinderCore"],
             path: "Sources/BetterFinder",
+            sources: ["main.swift"]
+        ),
+        .executableTarget(
+            name: "BetterFinderBench",
+            path: "Sources/BetterFinderBench",
+            sources: ["main.swift"]
+        ),
+        .executableTarget(
+            name: "BetterFinderKPICheck",
+            path: "Sources/BetterFinderKPICheck",
             sources: ["main.swift"]
         ),
         .executableTarget(

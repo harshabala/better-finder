@@ -16,7 +16,7 @@ class EmptyStateView: NSView {
     private func setupViews() {
         // Icon
         iconView.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
-        iconView.contentTintColor = DesignSystem.Colors.textTertiary.nsColor
+        iconView.contentTintColor = DesignSystem.Colors.textTertiary
         iconView.translatesAutoresizingMaskIntoConstraints = false
         let config = NSImage.SymbolConfiguration(pointSize: 48, weight: .light)
         iconView.image = iconView.image?.withSymbolConfiguration(config)
@@ -24,16 +24,16 @@ class EmptyStateView: NSView {
         
         // Title
         titleLabel.stringValue = "No Files"
-        titleLabel.font = DesignSystem.Typography.headingMedium.nsFont
-        titleLabel.textColor = DesignSystem.Colors.textPrimary.nsColor
+        titleLabel.font = DesignSystem.Typography.headingMedium
+        titleLabel.textColor = DesignSystem.Colors.textPrimary
         titleLabel.alignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
         
         // Subtitle
         subtitleLabel.stringValue = "This folder is empty"
-        subtitleLabel.font = DesignSystem.Typography.bodyMedium.nsFont
-        subtitleLabel.textColor = DesignSystem.Colors.textSecondary.nsColor
+        subtitleLabel.font = DesignSystem.Typography.bodyMedium
+        subtitleLabel.textColor = DesignSystem.Colors.textSecondary
         subtitleLabel.alignment = .center
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(subtitleLabel)

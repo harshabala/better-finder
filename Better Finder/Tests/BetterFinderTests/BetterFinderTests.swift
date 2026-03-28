@@ -55,9 +55,9 @@ final class BetterFinderTests: XCTestCase {
     func testDesignSystemTokens() {
         XCTAssertGreaterThan(DesignSystem.Layout.rowHeight, 0)
         XCTAssertGreaterThan(DesignSystem.Layout.sidebarMinWidth, 0)
-        XCTAssertNotNil(DesignSystem.Colors.background.nsColor)
-        XCTAssertNotNil(DesignSystem.Colors.textPrimary.nsColor)
-        XCTAssertNotNil(DesignSystem.Typography.bodyMedium.nsFont)
+        XCTAssertNotNil(DesignSystem.Colors.background)
+        XCTAssertNotNil(DesignSystem.Colors.textPrimary)
+        XCTAssertNotNil(DesignSystem.Typography.bodyMedium)
     }
     
     // MARK: - File Metadata Tests

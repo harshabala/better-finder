@@ -18,15 +18,14 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
     
     private func setupViews() {
         wantsLayer = true
-        layer?.backgroundColor = DesignSystem.Colors.background.nsColor.cgColor
+        layer?.backgroundColor = DesignSystem.Colors.background.cgColor
         
         browser.translatesAutoresizingMaskIntoConstraints = false
         browser.delegate = self
-        browser.cellPrototype = BrowserCell(textCell: "")
         browser.reusesColumns = true
         browser.hasHorizontalScroller = true
         browser.columnResizingType = .autoColumnResizing
-        browser.minColumnWidth = 180
+        browser.minColumnWidth = 200
         browser.maxVisibleColumns = 6
         browser.target = self
         browser.action = #selector(browserClicked(_:))
@@ -84,6 +83,16 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
         }
         return []
     }
+
+    func selectAll() {
+        guard !columnData.isEmpty else { return }
+        let column = max(browser.selectedColumn, 0)
+        guard column < columnData.count else { return }
+        let rowCount = columnData[column].count
+        guard rowCount > 0 else { return }
+        browser.selectRowIndexes(IndexSet(integersIn: 0..<rowCount), inColumn: column)
+        delegate?.fileListDidChangeSelection(self)
+    }
     
     // MARK: - Actions
     @objc private func browserClicked(_ sender: NSBrowser) {
@@ -137,6 +146,18 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
             }
         }
     }
+    
+    func goBack() {
+        delegate?.fileListDidRequestGoBack(self)
+    }
+    
+    func goForward() {
+        delegate?.fileListDidRequestGoForward(self)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        return delegate?.fileList(self, menuFor: selectedFiles())
+    }
 }
 
 // MARK: - NSBrowserDelegate
@@ -146,31 +167,103 @@ extension ColumnViewFileListView: NSBrowserDelegate {
         return columnData[column].count
     }
     
+    func browser(_ browser: NSBrowser, objectValueForItem item: Any?) -> Any? {
+        return item
+    }
+    
+    func browser(_ browser: NSBrowser, child: Int, ofItem item: Any?) -> Any {
+        // This is for item-based NSBrowser, but we use index-based for now.
+        // To support preview pane properly, we should ideally use item-based.
+        // However, we can adapt.
+        return ""
+    }
+    
     func browser(_ sender: NSBrowser, willDisplayCell cell: Any, atRow row: Int, column: Int) {
-        guard let browserCell = cell as? BrowserCell,
+        guard let browserCell = cell as? NSBrowserCell,
               column >= 0 && column < columnData.count,
               row >= 0 && row < columnData[column].count else { return }
         
         let file = columnData[column][row]
         browserCell.stringValue = file.name
         browserCell.isLeaf = !file.isDirectory
-        browserCell.image = IconManager.shared.icon(for: file.url, isDirectory: file.isDirectory)
+        browserCell.image = IconSystem.icon(for: file, style: file.isDirectory ? .colored : .monotone)
     }
     
     func browser(_ browser: NSBrowser, isColumnValid column: Int) -> Bool {
         return column >= 0 && column < columnData.count
     }
+    
+    func browser(_ browser: NSBrowser, shouldSizeColumn column: Int, forUserResize: Bool, toWidth windowWidth: CGFloat) -> CGFloat {
+        return 200
+    }
+    
+    func browser(_ browser: NSBrowser, previewViewControllerForLeafItem item: Any) -> NSViewController? {
+        guard let file = item as? FileMetadata else { return nil }
+        return FilePreviewViewController(file: file)
+    }
 }
 
-// MARK: - Browser Cell
-private class BrowserCell: NSBrowserCell {
-    override init(textCell string: String) {
-        super.init(textCell: string)
+// MARK: - Preview View Controller
+final class FilePreviewViewController: NSViewController {
+    let file: FileMetadata
+    
+    init(file: FileMetadata) {
+        self.file = file
+        super.init(nibName: nil, bundle: nil)
     }
     
-    required init(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError() }
     
-    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
-        super.drawInterior(withFrame: cellFrame, in: controlView)
+    override func loadView() {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 12, bottom: 20, right: 12)
+        
+        let iconView = NSImageView()
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        iconView.image = IconSystem.icon(for: file, style: .colored)
+        iconView.widthAnchor.constraint(equalToConstant: 128).isActive = true
+        iconView.heightAnchor.constraint(equalToConstant: 128).isActive = true
+        stack.addArrangedSubview(iconView)
+        
+        let nameLabel = NSTextField(labelWithString: file.name)
+        nameLabel.font = .systemFont(ofSize: 15, weight: .bold)
+        nameLabel.alignment = .center
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        stack.addArrangedSubview(nameLabel)
+        
+        let infoStack = NSStackView()
+        infoStack.orientation = .vertical
+        infoStack.alignment = .leading
+        infoStack.spacing = 4
+        
+        func addInfo(label: String, value: String) {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            let l = NSTextField(labelWithString: label)
+            l.font = .systemFont(ofSize: 11, weight: .semibold)
+            l.textColor = .secondaryLabelColor
+            l.widthAnchor.constraint(equalToConstant: 60).isActive = true
+            let v = NSTextField(labelWithString: value)
+            v.font = .systemFont(ofSize: 11)
+            v.lineBreakMode = .byTruncatingTail
+            row.addArrangedSubview(l)
+            row.addArrangedSubview(v)
+            infoStack.addArrangedSubview(row)
+        }
+        
+        addInfo(label: "Kind:", value: file.type)
+        addInfo(label: "Size:", value: file.humanSize)
+        addInfo(label: "Created:", value: file.relativeDateString)
+        addInfo(label: "Modified:", value: file.relativeDateString)
+        
+        stack.addArrangedSubview(infoStack)
+        stack.addArrangedSubview(NSView()) // Spacer
+        
+        view = stack
     }
 }
+
+// Removed old BrowserCell

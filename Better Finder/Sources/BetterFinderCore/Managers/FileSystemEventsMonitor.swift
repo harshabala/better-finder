@@ -10,7 +10,7 @@ public final class FileSystemEventsMonitor {
     public var onEvent: ((String) -> Void)?
     private var pendingPaths = Set<String>()
     private var flushWorkItem: DispatchWorkItem?
-    private let flushInterval: TimeInterval = 0.35
+    private let flushInterval: TimeInterval = 0.1
     private let maxPendingPaths = 512
     
     private init() {}

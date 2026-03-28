@@ -3,6 +3,8 @@ import Foundation
 
 import BetterFinderCore
 
+PerformanceTelemetry.shared.beginAppLaunch()
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

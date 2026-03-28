@@ -28,6 +28,22 @@ public final class IndexingManager {
     )
     
     private init() {}
+
+    private func indexingContext(
+        roots: [URL],
+        includeHidden: Bool,
+        extra: [String: String] = [:]
+    ) -> [String: String] {
+        var context: [String: String] = [
+            "root_count": "\(roots.count)",
+            "include_hidden": includeHidden ? "true" : "false"
+        ]
+        if let firstRoot = roots.first {
+            context["first_root"] = firstRoot.path
+        }
+        extra.forEach { context[$0.key] = $0.value }
+        return context
+    }
     
     public func warmDirectories(_ urls: [URL], depth: Int = 2, includeHidden: Bool = false) {
         let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
@@ -57,6 +73,15 @@ public final class IndexingManager {
         queue.async { [weak self] in
             guard let self else { return }
             guard !self.isGlobalIndexing else {
+                PerformanceTelemetry.shared.recordEvent(
+                    "indexing.run.skipped",
+                    status: "cancelled",
+                    context: self.indexingContext(
+                        roots: roots,
+                        includeHidden: includeHidden,
+                        extra: ["reason": "already_in_progress", "mode": "async"]
+                    )
+                )
                 self.statusSubject.send("Indexing already in progress")
                 return
             }
@@ -86,15 +111,49 @@ public final class IndexingManager {
             progress.estimatedTotalDirectories = max(1, unique.count)
                 
             guard !unique.isEmpty else {
+                PerformanceTelemetry.shared.recordEvent(
+                    "indexing.run.skipped",
+                    status: "cancelled",
+                    context: self.indexingContext(
+                        roots: roots,
+                        includeHidden: includeHidden,
+                        extra: ["reason": "no_roots", "mode": "async"]
+                    )
+                )
                 self.statusSubject.send("No paths to index")
                 return
             }
+
+            let spanID = PerformanceTelemetry.shared.startSpan(
+                "indexing.run",
+                context: self.indexingContext(
+                    roots: unique,
+                    includeHidden: includeHidden,
+                    extra: ["mode": "async"]
+                )
+            )
+            var completionContext = self.indexingContext(
+                roots: unique,
+                includeHidden: includeHidden,
+                extra: ["mode": "async", "engine": "native"]
+            )
+            defer {
+                completionContext["processed_directories"] = "\(progress.processedDirectories)"
+                completionContext["estimated_directories"] = "\(progress.estimatedTotalDirectories)"
+                PerformanceTelemetry.shared.finishSpan(
+                    spanID,
+                    context: completionContext,
+                    completionEventName: "indexing.run.complete"
+                )
+            }
             
             if !NativeIndexer.shared.index(roots: unique, depth: -1, includeHidden: includeHidden) {
+                completionContext["engine"] = "swift"
                 for root in unique {
                     self.indexRecursively(root, includeHidden: includeHidden, excluded: excluded, progress: &progress)
                 }
             } else {
+                completionContext["engine"] = "native"
                 progress.processedDirectories = max(progress.processedDirectories, progress.estimatedTotalDirectories)
                 self.publishProgress(&progress, status: "Indexing: native pass complete")
                 SharedIndexMap.shared.forceReload()
@@ -114,15 +173,47 @@ public final class IndexingManager {
         
         print("IndexingManager: unique roots after expansion/exclusion: \(unique.map { $0.path })")
         guard !unique.isEmpty else { 
+            PerformanceTelemetry.shared.recordEvent(
+                "indexing.run.skipped",
+                status: "cancelled",
+                context: indexingContext(
+                    roots: roots,
+                    includeHidden: includeHidden,
+                    extra: ["reason": "no_roots", "mode": "sync"]
+                )
+            )
             print("IndexingManager: unique roots empty, returning")
             return 
         }
+
+        let spanID = PerformanceTelemetry.shared.startSpan(
+            "indexing.run",
+            context: indexingContext(
+                roots: unique,
+                includeHidden: includeHidden,
+                extra: ["mode": "sync"]
+            )
+        )
+        var completionContext = indexingContext(
+            roots: unique,
+            includeHidden: includeHidden,
+            extra: ["mode": "sync", "engine": "native"]
+        )
+        defer {
+            PerformanceTelemetry.shared.finishSpan(
+                spanID,
+                context: completionContext,
+                completionEventName: "indexing.run.complete"
+            )
+        }
+
         if NativeIndexer.shared.index(roots: unique, depth: -1, includeHidden: includeHidden) {
             print("IndexingManager: NativeIndexer success")
             SharedIndexMap.shared.forceReload()
             return
         }
         print("IndexingManager: NativeIndexer failed or disabled, falling back to Swift indexer")
+        completionContext["engine"] = "swift"
         for root in unique {
             indexRecursively(root, includeHidden: includeHidden, excluded: excluded)
         }

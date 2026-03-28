@@ -198,8 +198,8 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
     
     private func label(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = DesignSystem.Typography.bodySmall.nsFont
-        label.textColor = DesignSystem.Colors.textSecondary.nsColor
+        label.font = DesignSystem.Typography.bodySmall
+        label.textColor = DesignSystem.Colors.textSecondary
         return label
     }
     
@@ -217,8 +217,8 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
             cell?.identifier = identifier
             let text = NSTextField(labelWithString: "")
             text.translatesAutoresizingMaskIntoConstraints = false
-            text.font = DesignSystem.Typography.bodySmall.nsFont
-            text.textColor = DesignSystem.Colors.textPrimary.nsColor
+            text.font = DesignSystem.Typography.bodySmall
+            text.textColor = DesignSystem.Colors.textPrimary
             cell?.addSubview(text)
             cell?.textField = text
             NSLayoutConstraint.activate([

@@ -3,19 +3,26 @@ import AppKit
 class ModernSidebarView: NSView {
     
     private let scrollView = NSScrollView()
-    private let stackView = NSStackView()
-    private let headerView = NSView()
-    private let headerLabel = NSTextField(labelWithString: "BROWSE")
-    private let headerToggle = NSButton()
-    private weak var selectedItemView: SidebarItemView?
+    private let outlineView = NSOutlineView()
     
-    private var favoritesSection: SidebarSection!
-    private var recentsSection: SidebarSection!
-    private var flattenedSection: SidebarSection!
-    private var flattenedSearchesSection: SidebarSection!
-    private var placesSection: SidebarSection!
-    
+    private var sidebarItems: [SidebarSection] = []
     weak var delegate: ModernSidebarDelegate?
+    
+    private enum SidebarItemType {
+        case section(String)
+        case item(SidebarItem)
+    }
+    
+    private class SidebarSection {
+        let title: String
+        var items: [SidebarItem]
+        var isExpanded: Bool = true
+        
+        init(title: String, items: [SidebarItem] = []) {
+            self.title = title
+            self.items = items
+        }
+    }
     
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -27,325 +34,307 @@ class ModernSidebarView: NSView {
     
     private func setupViews() {
         wantsLayer = true
-        layer?.backgroundColor = DesignSystem.Colors.surfaceBase.nsColor.cgColor
         
-        // Header
-        headerView.translatesAutoresizingMaskIntoConstraints = false
-        headerLabel.font = DesignSystem.Typography.labelSmall.nsFont
-        headerLabel.textColor = DesignSystem.Colors.textTertiary.nsColor
-        headerLabel.alignment = .left
-        headerLabel.translatesAutoresizingMaskIntoConstraints = false
-        
-        headerToggle.setButtonType(.toggle)
-        headerToggle.isBordered = false
-        headerToggle.image = NSImage(systemSymbolName: "square.stack.3d.down.right", accessibilityDescription: "Flattened")
-        headerToggle.contentTintColor = DesignSystem.Colors.textSecondary.nsColor
-        headerToggle.translatesAutoresizingMaskIntoConstraints = false
-        headerToggle.target = self
-        headerToggle.action = #selector(toggleFlattened)
-        headerToggle.toolTip = "Flattened Folder Mode"
-        
-        headerView.addSubview(headerLabel)
-        headerView.addSubview(headerToggle)
-        addSubview(headerView)
-        
-        // Stack for sections
-        stackView.orientation = .vertical
-        stackView.alignment = .leading
-        stackView.spacing = DesignSystem.Spacing.lg
-        stackView.edgeInsets = NSEdgeInsets(
-            top: DesignSystem.Spacing.md,
-            left: DesignSystem.Spacing.sm,
-            bottom: DesignSystem.Spacing.md,
-            right: DesignSystem.Spacing.sm
-        )
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        
-        scrollView.documentView = stackView
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.drawsBackground = false
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        
         addSubview(scrollView)
         
+        outlineView.delegate = self
+        outlineView.dataSource = self
+        outlineView.headerView = nil
+        if #available(macOS 11.0, *) {
+            outlineView.style = .sourceList
+        } else {
+            outlineView.selectionHighlightStyle = .sourceList
+        }
+        outlineView.floatsGroupRows = false
+        outlineView.allowsMultipleSelection = false
+        outlineView.backgroundColor = .clear
+        
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("SidebarColumn"))
+        outlineView.addTableColumn(column)
+        outlineView.outlineTableColumn = column
+        
+        scrollView.documentView = outlineView
+        
         NSLayoutConstraint.activate([
-            headerView.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
-            headerView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            headerView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            headerView.heightAnchor.constraint(equalToConstant: 32),
-            
-            headerLabel.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: DesignSystem.Spacing.md),
-            headerLabel.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            
-            headerToggle.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -DesignSystem.Spacing.md),
-            headerToggle.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            headerToggle.widthAnchor.constraint(equalToConstant: 18),
-            headerToggle.heightAnchor.constraint(equalToConstant: 18),
-            
-            scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor),
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            
-            stackView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
-            stackView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
-            stackView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
-            stackView.bottomAnchor.constraint(equalTo: scrollView.contentView.bottomAnchor),
-            stackView.widthAnchor.constraint(equalTo: scrollView.widthAnchor)
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
     
     private func loadSections() {
+        sidebarItems = []
+        
         // Favorites
-        favoritesSection = SidebarSection(title: "FAVORITES")
-        favoritesSection.delegate = self
-        stackView.addArrangedSubview(favoritesSection)
+        let favorites = SidebarSection(title: "Favorites")
+        sidebarItems.append(favorites)
         
-        // Recents - shows recently visited folders
-        recentsSection = SidebarSection(title: "RECENTS")
-        recentsSection.delegate = self
-        stackView.addArrangedSubview(recentsSection)
-
-        // Flattened Roots
-        flattenedSection = SidebarSection(title: "FLATTENED")
-        flattenedSection.delegate = self
-        stackView.addArrangedSubview(flattenedSection)
-
-        // Flattened Searches
-        flattenedSearchesSection = SidebarSection(title: "FLATTENED SEARCHES")
-        flattenedSearchesSection.delegate = self
-        stackView.addArrangedSubview(flattenedSearchesSection)
+        // Recents
+        let recents = SidebarSection(title: "Recents")
+        sidebarItems.append(recents)
         
+        // Flattened
+        let flattened = SidebarSection(title: "Flattened")
+        sidebarItems.append(flattened)
+
         // Places
-        placesSection = SidebarSection(title: "PLACES")
-        placesSection.delegate = self
-        
+        let placesSection = SidebarSection(title: "Places")
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         let rootURL = URL(fileURLWithPath: "/")
         let rootName = (try? rootURL.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? "Macintosh HD"
         
-        let places: [(String, URL, String)] = [
-            (rootName, rootURL, "internaldrive.fill"),
-            ("Desktop", home.appendingPathComponent("Desktop"), "desktopcomputer"),
-            ("Documents", home.appendingPathComponent("Documents"), "doc.text.fill"),
-            ("Downloads", home.appendingPathComponent("Downloads"), "arrow.down.circle.fill"),
-            ("Applications", URL(fileURLWithPath: "/Applications"), "app.fill"),
-            ("Trash", TrashManager.shared.trashURL, "trash")
+        let places: [(String, URL, String, Bool)] = [
+            ("My Computer", URL.myComputer, "desktopcomputer", false),
+            (rootName, rootURL, "internaldrive.fill", false),
+            ("Desktop", home.appendingPathComponent("Desktop"), "display", false),
+            ("Documents", home.appendingPathComponent("Documents"), "doc.text.fill", false),
+            ("Downloads", home.appendingPathComponent("Downloads"), "arrow.down.circle.fill", false),
+            ("Applications", URL(fileURLWithPath: "/Applications"), "app.fill", false),
+            ("Trash", TrashManager.shared.trashURL, "trash", true)
         ]
         
-        for (name, url, icon) in places {
-            let item = SidebarItem(name: name, url: url, iconName: icon, opensFlattened: false, searchQuery: nil, isTrash: name == "Trash")
-            placesSection.addItem(item)
+        for (name, url, icon, isTrash) in places {
+            let item = SidebarItem(name: name, url: url, iconName: icon, opensFlattened: false, searchQuery: nil, isTrash: isTrash)
+            placesSection.items.append(item)
+        }
+        sidebarItems.append(placesSection)
+        
+        loadFavorites(into: favorites)
+        loadRecents(into: recents)
+        loadFlattened(into: flattened)
+        
+        outlineView.reloadData()
+        
+        // Expand all by default
+        for section in sidebarItems {
+            outlineView.expandItem(section)
         }
         
-        stackView.addArrangedSubview(placesSection)
-        
-        // Load saved items
-        loadFavorites()
-        loadRecents()
-        loadFlattenedRoots()
-        loadFlattenedSearches()
-        
-        // Observe recents changes
-        NotificationCenter.default.addObserver(self, selector: #selector(reloadRecents), name: .recentLocationsDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleRecentsChange), name: .recentLocationsDidChange, object: nil)
     }
     
-    private func loadFavorites() {
+    private func loadFavorites(into section: SidebarSection) {
         if let data = UserDefaults.standard.array(forKey: "Favorites") as? [String] {
             for path in data {
                 let url = URL(fileURLWithPath: path)
-                let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder.fill", opensFlattened: false, searchQuery: nil)
-                favoritesSection.addItem(item)
+                let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder", opensFlattened: false, searchQuery: nil)
+                section.items.append(item)
             }
         }
     }
     
-    private func loadRecents() {
-        recentsSection.clearItems()
+    private func loadRecents(into section: SidebarSection) {
         for url in RecentLocationsManager.shared.recentLocations {
             let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "clock", opensFlattened: false, searchQuery: nil)
-            recentsSection.addItem(item)
+            section.items.append(item)
         }
     }
     
-    @objc private func reloadRecents() {
-        loadRecents()
-    }
-
-    private func loadFlattenedRoots() {
+    private func loadFlattened(into section: SidebarSection) {
         if let data = UserDefaults.standard.array(forKey: "FlattenedRoots") as? [String] {
             for path in data {
                 let url = URL(fileURLWithPath: path)
-                let item = SidebarItem(
-                    name: url.lastPathComponent,
-                    url: url,
-                    iconName: "square.stack.3d.down.right",
-                    opensFlattened: true,
-                    searchQuery: nil
-                )
-                flattenedSection.addItem(item)
+                let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "square.stack.3d.down.right", opensFlattened: true, searchQuery: nil)
+                section.items.append(item)
             }
         }
-    }
-
-    private func loadFlattenedSearches() {
+        
         if let data = UserDefaults.standard.array(forKey: "FlattenedSearches") as? [[String: String]] {
             for entry in data {
                 guard let root = entry["root"], let query = entry["query"] else { continue }
                 let url = URL(fileURLWithPath: root)
-                let item = SidebarItem(
-                    name: query,
-                    url: url,
-                    iconName: "magnifyingglass",
-                    opensFlattened: true,
-                    searchQuery: query
-                )
-                flattenedSearchesSection.addItem(item)
+                let item = SidebarItem(name: query, url: url, iconName: "magnifyingglass", opensFlattened: true, searchQuery: query)
+                section.items.append(item)
             }
         }
     }
     
+    @objc private func handleRecentsChange() {
+        if let recentsSection = sidebarItems.first(where: { $0.title == "Recents" }) {
+            recentsSection.items = []
+            loadRecents(into: recentsSection)
+            outlineView.reloadItem(recentsSection, reloadChildren: true)
+        }
+    }
+    
     func addFavorite(url: URL) {
-        let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder.fill", opensFlattened: false, searchQuery: nil)
-        favoritesSection.addItem(item)
+        guard let favorites = sidebarItems.first(where: { $0.title == "Favorites" }) else { return }
+        let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder", opensFlattened: false, searchQuery: nil)
+        favorites.items.append(item)
         saveFavorites()
+        outlineView.reloadItem(favorites, reloadChildren: true)
     }
 
     func addFlattenedRoot(url: URL) {
-        if flattenedSection.items.contains(where: { $0.url.path == url.path }) {
-            return
-        }
+        guard let flattened = sidebarItems.first(where: { $0.title == "Flattened" }) else { return }
+        if flattened.items.contains(where: { $0.url.path == url.path }) { return }
         let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "square.stack.3d.down.right", opensFlattened: true, searchQuery: nil)
-        flattenedSection.addItem(item)
+        flattened.items.append(item)
         saveFlattenedRoots()
+        outlineView.reloadItem(flattened, reloadChildren: true)
     }
 
     func addFlattenedSearch(root: URL, query: String) {
+        guard let flattened = sidebarItems.first(where: { $0.title == "Flattened" }) else { return }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if flattenedSearchesSection.items.contains(where: { $0.searchQuery == trimmed && $0.url.path == root.path }) {
-            return
-        }
-        let item = SidebarItem(
-            name: trimmed,
-            url: root,
-            iconName: "magnifyingglass",
-            opensFlattened: true,
-            searchQuery: trimmed
-        )
-        flattenedSearchesSection.addItem(item)
+        if flattened.items.contains(where: { $0.searchQuery == trimmed && $0.url.path == root.path }) { return }
+        let item = SidebarItem(name: trimmed, url: root, iconName: "magnifyingglass", opensFlattened: true, searchQuery: trimmed)
+        flattened.items.append(item)
         saveFlattenedSearches()
+        outlineView.reloadItem(flattened, reloadChildren: true)
     }
 
     func setFlattenedEnabled(_ enabled: Bool) {
-        headerToggle.state = enabled ? .on : .off
-        headerToggle.contentTintColor = enabled
-            ? DesignSystem.Colors.primary.nsColor
-            : DesignSystem.Colors.textSecondary.nsColor
+        // This is now purely visual in the toolbar, but we can highlight flattened items if we want
     }
     
     private func saveFavorites() {
-        let paths = favoritesSection.items.map { $0.url.path }
+        guard let favorites = sidebarItems.first(where: { $0.title == "Favorites" }) else { return }
+        let paths = favorites.items.map { $0.url.path }
         UserDefaults.standard.set(paths, forKey: "Favorites")
-        NotificationCenter.default.post(name: .favoritesDidChange, object: nil)
     }
     
     private func saveFlattenedRoots() {
-        let paths = flattenedSection.items.map { $0.url.path }
+        guard let flattened = sidebarItems.first(where: { $0.title == "Flattened" }) else { return }
+        let paths = flattened.items.filter { $0.searchQuery == nil }.map { $0.url.path }
         UserDefaults.standard.set(paths, forKey: "FlattenedRoots")
-        NotificationCenter.default.post(name: .flattenedRootsDidChange, object: nil)
     }
     
     private func saveFlattenedSearches() {
-        let entries: [[String: String]] = flattenedSearchesSection.items.compactMap { item in
+        guard let flattened = sidebarItems.first(where: { $0.title == "Flattened" }) else { return }
+        let entries: [[String: String]] = flattened.items.compactMap { item in
             guard let query = item.searchQuery else { return nil }
-            return [
-                "root": item.url.path,
-                "query": query
-            ]
+            return ["root": item.url.path, "query": query]
         }
         UserDefaults.standard.set(entries, forKey: "FlattenedSearches")
-        NotificationCenter.default.post(name: .flattenedRootsDidChange, object: nil)
-    }
-    
-    @objc private func toggleFlattened() {
-        let enabled = headerToggle.state == .on
-        setFlattenedEnabled(enabled)
-        delegate?.sidebarDidToggleFlattened(self, enabled: enabled)
     }
 }
 
-// MARK: - Sidebar Section
-class SidebarSection: NSView {
-    
-    let title: String
-    private let headerLabel = NSTextField(labelWithString: "")
-    private let stackView = NSStackView()
-    
-    var items: [SidebarItem] = []
-    weak var delegate: SidebarSectionDelegate?
-    
-    init(title: String) {
-        self.title = title
-        super.init(frame: .zero)
-        setupViews()
-    }
-    
-    required init?(coder: NSCoder) { fatalError() }
-    
-    private func setupViews() {
-        translatesAutoresizingMaskIntoConstraints = false
-        
-        // Header
-        let headerAttributes: [NSAttributedString.Key: Any] = [
-            .font: DesignSystem.Typography.labelSmall.nsFont,
-            .foregroundColor: DesignSystem.Colors.textTertiary.nsColor,
-            .kern: 0.4
-        ]
-        headerLabel.attributedStringValue = NSAttributedString(
-            string: title.uppercased(),
-            attributes: headerAttributes
-        )
-        headerLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(headerLabel)
-        
-        // Stack
-        stackView.orientation = .vertical
-        stackView.alignment = .leading
-        stackView.spacing = DesignSystem.Spacing.xxs
-        stackView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stackView)
-        
-        NSLayoutConstraint.activate([
-            headerLabel.topAnchor.constraint(equalTo: topAnchor),
-            headerLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DesignSystem.Spacing.md),
-            headerLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -DesignSystem.Spacing.md),
-            
-            stackView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: DesignSystem.Spacing.xs),
-            stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stackView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-    }
-    
-    func addItem(_ item: SidebarItem) {
-        items.append(item)
-        
-        let itemView = SidebarItemView(item: item)
-        itemView.onTap = { [weak self, weak itemView] in
-            guard let self = self, let itemView = itemView else { return }
-            self.delegate?.sidebarSection(self, didSelectItem: item, view: itemView)
+// MARK: - NSOutlineViewDataSource
+extension ModernSidebarView: NSOutlineViewDataSource {
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        if item == nil {
+            return sidebarItems.count
+        } else if let section = item as? SidebarSection {
+            return section.items.count
         }
-        
-        stackView.addArrangedSubview(itemView)
-        itemView.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
+        return 0
     }
     
-    func clearItems() {
-        items.removeAll()
-        stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        if item == nil {
+            return sidebarItems[index]
+        } else if let section = item as? SidebarSection {
+            return section.items[index]
+        }
+        return ""
+    }
+    
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        return item is SidebarSection
+    }
+}
+
+// MARK: - NSOutlineViewDelegate
+extension ModernSidebarView: NSOutlineViewDelegate {
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        if let section = item as? SidebarSection {
+            let view = outlineView.makeView(withIdentifier: NSUserInterfaceItemIdentifier("HeaderView"), owner: self) as? NSTableCellView ?? NSTableCellView()
+            view.identifier = NSUserInterfaceItemIdentifier("HeaderView")
+            
+            let label = view.textField ?? NSTextField(labelWithString: "")
+            label.stringValue = section.title.uppercased()
+            label.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+            label.textColor = .secondaryLabelColor
+            if view.textField == nil {
+                view.textField = label
+                label.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(label)
+                NSLayoutConstraint.activate([
+                    label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+                    label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+                ])
+            }
+            return view
+            
+        } else if let sidebarItem = item as? SidebarItem {
+            let view = outlineView.makeView(withIdentifier: NSUserInterfaceItemIdentifier("ItemView"), owner: self) as? NSTableCellView ?? NSTableCellView()
+            view.identifier = NSUserInterfaceItemIdentifier("ItemView")
+            
+            let icon = view.imageView ?? NSImageView()
+            icon.image = NSImage(systemSymbolName: sidebarItem.iconName, accessibilityDescription: nil)
+            icon.contentTintColor = .secondaryLabelColor
+            
+            let label = view.textField ?? NSTextField(labelWithString: "")
+            label.stringValue = sidebarItem.name
+            label.font = NSFont.systemFont(ofSize: 13)
+            label.textColor = .labelColor
+            
+            if view.textField == nil {
+                view.imageView = icon
+                view.textField = label
+                icon.translatesAutoresizingMaskIntoConstraints = false
+                label.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(icon)
+                view.addSubview(label)
+                
+                NSLayoutConstraint.activate([
+                    icon.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+                    icon.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+                    icon.widthAnchor.constraint(equalToConstant: 16),
+                    icon.heightAnchor.constraint(equalToConstant: 16),
+                    
+                    label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                    label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+                    label.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+                ])
+            }
+            return view
+        }
+        return nil
+    }
+    
+    func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
+        return item is SidebarSection
+    }
+    
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+        return !(item is SidebarSection)
+    }
+    
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard let selectedItem = outlineView.item(atRow: outlineView.selectedRow) as? SidebarItem else { return }
+        
+        if selectedItem.url == URL.myComputer {
+            delegate?.sidebarDidSelectMyComputer(self)
+        } else {
+            delegate?.sidebar(self, didSelectURL: selectedItem.url, flattened: selectedItem.opensFlattened, searchQuery: selectedItem.searchQuery)
+        }
+    }
+    
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        return SidebarRowView()
+    }
+    
+    func goBack() {}
+    func goForward() {}
+}
+
+private class SidebarRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        if selectionHighlightStyle != .none {
+            let selectionRect = NSInsetRect(bounds, 4, 0)
+            DesignSystem.Colors.selection.set()
+            let path = NSBezierPath(roundedRect: selectionRect, xRadius: 4, yRadius: 4)
+            path.fill()
+        }
     }
 }
 
@@ -359,151 +348,14 @@ struct SidebarItem {
     var isTrash: Bool = false
 }
 
-class SidebarItemView: NSView {
-    
-    private let item: SidebarItem
-    private let iconView = NSImageView()
-    private let labelView = NSTextField(labelWithString: "")
-    
-    var onTap: (() -> Void)?
-    private var isHovered = false
-    var isSelected: Bool = false {
-        didSet { updateAppearance(animated: false) }
-    }
-    
-    init(item: SidebarItem) {
-        self.item = item
-        super.init(frame: .zero)
-        setupViews()
-    }
-    
-    required init?(coder: NSCoder) { fatalError() }
-    
-    private func setupViews() {
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = DesignSystem.Radius.md
-        layer?.masksToBounds = true
-        setContentHuggingPriority(.defaultLow, for: .horizontal)
-        
-        // Icon
-        iconView.image = NSImage(systemSymbolName: item.iconName, accessibilityDescription: nil)
-        iconView.contentTintColor = DesignSystem.Colors.textSecondary.nsColor
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(iconView)
-        
-        // Label
-        labelView.stringValue = item.name
-        labelView.font = DesignSystem.Typography.bodyMedium.nsFont
-        labelView.textColor = DesignSystem.Colors.textPrimary.nsColor
-        labelView.lineBreakMode = .byTruncatingTail
-        labelView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(labelView)
-        
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: DesignSystem.Layout.sidebarRowHeight),
-            
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DesignSystem.Spacing.sm),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: DesignSystem.Layout.iconSizeSmall),
-            iconView.heightAnchor.constraint(equalToConstant: DesignSystem.Layout.iconSizeSmall),
-            
-            labelView.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: DesignSystem.Spacing.xs),
-            labelView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            labelView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -DesignSystem.Spacing.sm)
-        ])
-        
-        setupTracking()
-        setupGesture()
-        updateAppearance(animated: false)
-    }
-    
-    private func setupTracking() {
-        let tracking = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(tracking)
-    }
-    
-    private func setupGesture() {
-        let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick))
-        addGestureRecognizer(click)
-    }
-    
-    @objc private func handleClick() {
-        onTap?()
-    }
-    
-    override func rightMouseDown(with event: NSEvent) {
-        guard item.isTrash else {
-            super.rightMouseDown(with: event)
-            return
-        }
-        
-        let menu = NSMenu()
-        let emptyItem = NSMenuItem(title: "Empty Trash", action: #selector(emptyTrash), keyEquivalent: "")
-        emptyItem.target = self
-        menu.addItem(emptyItem)
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
-    }
-    
-    @objc private func emptyTrash() {
-        TrashManager.shared.emptyTrash()
-    }
-    
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        updateAppearance(animated: false)
-    }
-    
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        updateAppearance(animated: false)
-    }
-    
-    private func updateAppearance(animated: Bool) {
-        if isSelected {
-            layer?.backgroundColor = DesignSystem.Colors.selection.nsColor.cgColor
-        } else if isHovered {
-            layer?.backgroundColor = DesignSystem.Colors.surfaceHover.nsColor.cgColor
-        } else {
-            layer?.backgroundColor = NSColor.clear.cgColor
-        }
-        
-        if isSelected {
-            labelView.textColor = DesignSystem.Colors.textPrimary.nsColor
-            iconView.contentTintColor = DesignSystem.Colors.primary.nsColor
-        } else {
-            labelView.textColor = DesignSystem.Colors.textPrimary.nsColor
-            iconView.contentTintColor = DesignSystem.Colors.textSecondary.nsColor
-        }
-    }
-}
-
 // MARK: - Delegates
 protocol ModernSidebarDelegate: AnyObject {
     func sidebar(_ sidebar: ModernSidebarView, didSelectURL url: URL, flattened: Bool, searchQuery: String?)
     func sidebarDidToggleFlattened(_ sidebar: ModernSidebarView, enabled: Bool)
+    func sidebarDidSelectMyComputer(_ sidebar: ModernSidebarView)
 }
 
 extension ModernSidebarDelegate {
     func sidebarDidToggleFlattened(_ sidebar: ModernSidebarView, enabled: Bool) {}
-}
-
-protocol SidebarSectionDelegate: AnyObject {
-    func sidebarSection(_ section: SidebarSection, didSelectItem item: SidebarItem, view: SidebarItemView)
-}
-
-extension ModernSidebarView: SidebarSectionDelegate {
-    func sidebarSection(_ section: SidebarSection, didSelectItem item: SidebarItem, view: SidebarItemView) {
-        if selectedItemView !== view {
-            selectedItemView?.isSelected = false
-            view.isSelected = true
-            selectedItemView = view
-        }
-        delegate?.sidebar(self, didSelectURL: item.url, flattened: item.opensFlattened, searchQuery: item.searchQuery)
-    }
+    func sidebarDidSelectMyComputer(_ sidebar: ModernSidebarView) {}
 }

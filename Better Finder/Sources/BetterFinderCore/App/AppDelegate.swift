@@ -3,9 +3,10 @@ import AppKit
 
 public class AppDelegate: NSObject, NSApplicationDelegate {
     var mainWindowControllers: Set<MainWindowController> = []
-    var metalShellWindowControllers: Set<MetalShellWindowController> = []
     var settingsWindowController: SettingsWindowController?
     private var hasConfiguredFileSystemEvents = false
+    private let benchmarkConfiguration = BenchmarkConfiguration.current
+    private var benchmarkObservers: [NSObjectProtocol] = []
     
     private var toggleSidebarItem: NSMenuItem?
     private var toggleInspectorItem: NSMenuItem?
@@ -28,6 +29,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsManager.shared.applyTheme()
         NSWindow.allowsAutomaticWindowTabbing = false
         setupMenu()
+        configureBenchmarkAutomationIfNeeded()
 
         // Render the explorer immediately for fast perceived startup.
         showMainWindow()
@@ -84,23 +86,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         if let controller = mainWindowControllers.first(where: { $0.window === window }) {
             mainWindowControllers.remove(controller)
         }
-        if let controller = metalShellWindowControllers.first(where: { $0.window === window }) {
-            metalShellWindowControllers.remove(controller)
-        }
     }
 
     func showMainWindow() {
         print("[AppDelegate] showMainWindow called")
-        if shouldUseMetalShell() {
-            print("[AppDelegate] Using Metal shell")
-            if let controller = MetalShellWindowController.makeOrNil() {
-                metalShellWindowControllers.insert(controller)
-                controller.showWindow(nil)
-                return
-            } else {
-                print("[AppDelegate] Metal shell unavailable, falling back to standard window")
-            }
-        }
         do {
             print("[AppDelegate] Using standard window controller")
             let controller = MainWindowController()
@@ -109,6 +98,17 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             // Force one-time UI wiring before first show to avoid blank windows.
             controller.performWindowSetup()
             controller.showWindow(nil)
+            DispatchQueue.main.async {
+                let window = controller.window
+                let visibility = (window?.isVisible ?? false) ? "visible" : "not_visible"
+                PerformanceTelemetry.shared.completeAppLaunch(
+                    context: [
+                        "window_visible": visibility,
+                        "window_count": "\(self.mainWindowControllers.count)"
+                    ]
+                )
+                NotificationCenter.default.post(name: .benchmarkLaunchInteractive, object: controller)
+            }
         }
     }
     
@@ -123,16 +123,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     func onboardingDidComplete() {
         onboardingWindowController?.close()
         onboardingWindowController = nil
-        if mainWindowControllers.isEmpty && metalShellWindowControllers.isEmpty {
+        if mainWindowControllers.isEmpty {
             showMainWindow()
         }
         configureFileSystemEventsIfNeeded()
-    }
-
-    private func shouldUseMetalShell() -> Bool {
-        if SettingsManager.shared.useMetalShell { return true }
-        let env = ProcessInfo.processInfo.environment["BF_USE_METAL_SHELL"] ?? ""
-        return env == "1" || env.lowercased() == "true"
     }
 
     private func shouldSkipOnboarding() -> Bool {
@@ -356,5 +350,61 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_ notification: Notification) {
         print("[AppDelegate] applicationWillTerminate: Stopping indexer daemon")
         NativeIndexer.shared.stopDaemon()
+        benchmarkObservers.forEach(NotificationCenter.default.removeObserver)
+        benchmarkObservers.removeAll()
+    }
+
+    private func configureBenchmarkAutomationIfNeeded() {
+        guard let benchmarkConfiguration else { return }
+
+        benchmarkObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: .benchmarkDirectoryLoadComplete,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                guard let self else { return }
+                guard let loadedPath = notification.userInfo?["path"] as? String else { return }
+                if let expectedPath = benchmarkConfiguration.initialDirectory?.path, expectedPath != loadedPath {
+                    return
+                }
+
+                if benchmarkConfiguration.scenario == .directoryLoad {
+                    NSApp.terminate(nil)
+                } else if benchmarkConfiguration.scenario == .search,
+                          let query = benchmarkConfiguration.searchQuery,
+                          !query.isEmpty {
+                    self.mainWindowControllers.first?.runAutomationSearch(query)
+                }
+            }
+        )
+
+        benchmarkObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: .benchmarkSearchResultsVisible,
+                object: nil,
+                queue: .main
+            ) { _ in
+                if benchmarkConfiguration.scenario == .search {
+                    NSApp.terminate(nil)
+                }
+            }
+        )
+
+        benchmarkObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: .benchmarkLaunchInteractive,
+                object: nil,
+                queue: .main
+            ) { _ in
+                if benchmarkConfiguration.scenario == .launch {
+                    NSApp.terminate(nil)
+                }
+            }
+        )
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + benchmarkConfiguration.timeoutSeconds) {
+            NSApp.terminate(nil)
+        }
     }
 }

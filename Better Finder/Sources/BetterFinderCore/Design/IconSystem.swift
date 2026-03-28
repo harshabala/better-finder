@@ -81,7 +81,7 @@ public enum IconSystem {
         
         var color: NSColor {
             switch self {
-            case .folder: return DesignSystem.Colors.primary.nsColor
+            case .folder: return DesignSystem.Colors.primary
             case .code: return muted(0x8F73D4)
             case .document: return muted(0x4E6C9A)
             case .media(.image): return muted(0xD9827B)
@@ -89,7 +89,7 @@ public enum IconSystem {
             case .media(.audio): return muted(0xD4A24D)
             case .archive: return muted(0xA1A1A1)
             case .application: return muted(0x4D9FA6)
-            case .unknown: return DesignSystem.Colors.textTertiary.nsColor
+            case .unknown: return DesignSystem.Colors.textTertiary
             }
         }
         
