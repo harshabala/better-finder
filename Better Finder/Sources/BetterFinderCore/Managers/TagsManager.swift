@@ -68,10 +68,28 @@ public final class TagsManager {
         guard let data = getXattr(url: url, name: xattrName) else { return [] }
         
         // Tags are stored as a plist array of strings like "TagName\n6" where 6 is color index
-        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
-              let tagStrings = plist as? [String] else { return [] }
-        
-        return tagStrings.compactMap { parseTag($0) }
+        do {
+            let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+            guard let tagStrings = plist as? [String] else {
+                AppLogger.shared.warning(
+                    "Unexpected tag property list format",
+                    category: .storage,
+                    metadata: ["path": url.path]
+                )
+                return []
+            }
+            return tagStrings.compactMap { parseTag($0) }
+        } catch {
+            AppLogger.shared.warning(
+                "Failed to decode Finder tags",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return []
+        }
     }
     
     private func parseTag(_ string: String) -> Tag? {
@@ -87,11 +105,24 @@ public final class TagsManager {
     public func setTags(_ tags: [Tag], for url: URL) {
         let tagStrings = tags.map { "\($0.name)\n\($0.colorIndex)" }
         
-        guard let data = try? PropertyListSerialization.data(
-            fromPropertyList: tagStrings,
-            format: .binary,
-            options: 0
-        ) else { return }
+        let data: Data
+        do {
+            data = try PropertyListSerialization.data(
+                fromPropertyList: tagStrings,
+                format: .binary,
+                options: 0
+            )
+        } catch {
+            AppLogger.shared.error(
+                "Failed to encode Finder tags",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return
+        }
         
         setXattr(url: url, name: xattrName, data: data)
     }

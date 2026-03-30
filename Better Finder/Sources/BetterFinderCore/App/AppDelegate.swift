@@ -25,7 +25,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     var onboardingWindowController: OnboardingWindowController?
     
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        print("[AppDelegate] applicationDidFinishLaunching started")
+        AppLogger.shared.info("Application did finish launching", category: .app)
         SettingsManager.shared.applyTheme()
         NSWindow.allowsAutomaticWindowTabbing = false
         setupMenu()
@@ -34,19 +34,19 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         // Render the explorer immediately for fast perceived startup.
         showMainWindow()
         
-        print("[AppDelegate] Checking Full Disk Access...")
+        AppLogger.shared.debug("Checking Full Disk Access", category: .app)
         // Perform check asynchronously so launch/UI never blocks on permission checks.
         DispatchQueue.global(qos: .userInitiated).async {
             let hasAccess = self.shouldSkipOnboarding() || PermissionsManager.shared.hasFullDiskAccess
             
             DispatchQueue.main.async {
                 if hasAccess {
-                    print("[AppDelegate] FDA granted, enabling indexing/watchers")
+                    AppLogger.shared.notice("Full Disk Access available; enabling indexing and watchers", category: .app)
                     self.onboardingWindowController?.close()
                     self.onboardingWindowController = nil
                     self.configureFileSystemEventsIfNeeded()
                 } else {
-                    print("[AppDelegate] FDA not granted, showing onboarding")
+                    AppLogger.shared.notice("Full Disk Access missing; showing onboarding", category: .app)
                     self.showOnboardingWindow()
                     IndexingManager.shared.statusSubject.send("Full Disk Access needed for complete indexing")
                 }
@@ -67,6 +67,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         )
         // Listen for window closing to clean up controllers
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
+
+        // Present error alerts from data/security layers (decoupled from managers)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleMetadataIndexError(_:)), name: .metadataIndexError, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleSecurityError(_:)), name: .securityManagerError, object: nil)
         
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -76,22 +80,48 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
                 self.showMainWindow()
             }
         }
-        print("[AppDelegate] applicationDidFinishLaunching completed")
+        AppLogger.shared.info("Application launch flow completed", category: .app)
     }
     
     @objc func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        
+
         // Remove from our sets if present
         if let controller = mainWindowControllers.first(where: { $0.window === window }) {
             mainWindowControllers.remove(controller)
         }
     }
 
+    private var lastErrorAlertTime = Date.distantPast
+
+    @objc func handleMetadataIndexError(_ notification: Notification) {
+        // Rate limit: suppress if shown within the last 30 seconds
+        guard Date().timeIntervalSince(lastErrorAlertTime) > 30 else { return }
+        lastErrorAlertTime = Date()
+
+        let message = notification.userInfo?["message"] as? String ?? "An indexing error occurred."
+        let alert = NSAlert()
+        alert.messageText = "Indexing Error"
+        alert.informativeText = message
+        alert.alertStyle = .critical
+        alert.runModal()
+    }
+
+    @objc func handleSecurityError(_ notification: Notification) {
+        guard Date().timeIntervalSince(lastErrorAlertTime) > 30 else { return }
+        lastErrorAlertTime = Date()
+
+        let message = notification.userInfo?["message"] as? String ?? "A security error occurred."
+        let alert = NSAlert()
+        alert.messageText = "Security Error"
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+
     func showMainWindow() {
-        print("[AppDelegate] showMainWindow called")
+        AppLogger.shared.debug("Showing main window", category: .app)
         do {
-            print("[AppDelegate] Using standard window controller")
             let controller = MainWindowController()
             mainWindowControllers.insert(controller)
             // Programmatic window controllers may skip windowDidLoad on some launch paths.
@@ -113,11 +143,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func showOnboardingWindow() {
-        print("[AppDelegate] showOnboardingWindow called")
+        AppLogger.shared.debug("Showing onboarding window", category: .app)
         onboardingWindowController = OnboardingWindowController()
-        print("[AppDelegate] OnboardingWindowController created: \(onboardingWindowController != nil)")
         onboardingWindowController?.showWindow(nil)
-        print("[AppDelegate] Onboarding window shown")
     }
     
     func onboardingDidComplete() {
@@ -348,7 +376,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     public func applicationWillTerminate(_ notification: Notification) {
-        print("[AppDelegate] applicationWillTerminate: Stopping indexer daemon")
+        AppLogger.shared.info("Application will terminate; stopping native indexer daemon", category: .app)
         NativeIndexer.shared.stopDaemon()
         benchmarkObservers.forEach(NotificationCenter.default.removeObserver)
         benchmarkObservers.removeAll()

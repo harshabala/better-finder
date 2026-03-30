@@ -28,10 +28,21 @@ final class ThumbnailManager {
             return image
         }
         let diskURL = diskURLForKey(key)
-        if let data = try? Data(contentsOf: diskURL),
-           let image = NSImage(data: data) {
-            cache.setObject(image, forKey: key as NSString)
-            return image
+        do {
+            let data = try Data(contentsOf: diskURL)
+            if let image = NSImage(data: data) {
+                cache.setObject(image, forKey: key as NSString)
+                return image
+            }
+        } catch {
+            AppLogger.shared.debug(
+                "Disk thumbnail cache miss or read failure",
+                category: .storage,
+                metadata: [
+                    "path": diskURL.path,
+                    "error": error.localizedDescription
+                ]
+            )
         }
         return nil
     }
@@ -90,7 +101,20 @@ final class ThumbnailManager {
     // MARK: - Disk Cache
     
     private func cacheKey(for url: URL, size: CGSize) -> String {
-        let mod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let mod: TimeInterval
+        do {
+            mod = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970 ?? 0
+        } catch {
+            AppLogger.shared.debug(
+                "Failed to read modification date for thumbnail cache key",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            mod = 0
+        }
         let base = "\(url.path)-\(mod)-\(Int(size.width))x\(Int(size.height))"
         let digest = SHA256.hash(data: Data(base.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
@@ -100,7 +124,18 @@ final class ThumbnailManager {
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let dir = support?.appendingPathComponent("BetterFinder/Thumbnails", isDirectory: true)
         if let dir {
-            try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+            do {
+                try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+            } catch {
+                AppLogger.shared.error(
+                    "Failed to create thumbnail cache directory",
+                    category: .storage,
+                    metadata: [
+                        "path": dir.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
             return dir.appendingPathComponent("\(key).png")
         }
         return URL(fileURLWithPath: "/tmp/\(key).png")
@@ -111,7 +146,18 @@ final class ThumbnailManager {
               let bitmap = NSBitmapImageRep(data: tiff),
               let pngData = bitmap.representation(using: .png, properties: [:]) else { return }
         let url = diskURLForKey(key)
-        try? pngData.write(to: url)
+        do {
+            try pngData.write(to: url)
+        } catch {
+            AppLogger.shared.error(
+                "Failed to persist thumbnail to disk cache",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+        }
     }
 }
 

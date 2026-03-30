@@ -86,7 +86,18 @@ class PermissionsManager {
             } else {
                 let handle = try FileHandle(forReadingFrom: url)
                 _ = try handle.read(upToCount: 1)
-                try? handle.close()
+                do {
+                    try handle.close()
+                } catch {
+                    AppLogger.shared.debug(
+                        "Protected path probe handle close failed",
+                        category: .security,
+                        metadata: [
+                            "path": url.path,
+                            "error": error.localizedDescription
+                        ]
+                    )
+                }
             }
             return .granted
         } catch {
@@ -146,6 +157,14 @@ class PermissionsManager {
             process.waitUntilExit()
             return process.terminationStatus == 0
         } catch {
+            AppLogger.shared.warning(
+                "Failed to open System Settings via command",
+                category: .security,
+                metadata: [
+                    "arguments": arguments.joined(separator: " "),
+                    "error": error.localizedDescription
+                ]
+            )
             return false
         }
     }

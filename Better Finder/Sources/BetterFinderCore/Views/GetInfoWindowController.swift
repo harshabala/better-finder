@@ -112,7 +112,7 @@ public final class GetInfoWindowController: NSWindowController {
         addInfoRow("Kind:", getFileKind(url))
         addInfoRow("Location:", url.deletingLastPathComponent().path)
         
-        if let attrs = try? fm.attributesOfItem(atPath: url.path) {
+        if let attrs = attributes(for: url) {
             if let size = attrs[.size] as? Int64 {
                 addInfoRow("Size:", formatBytes(size))
             }
@@ -129,7 +129,7 @@ public final class GetInfoWindowController: NSWindowController {
         // Permissions Section
         addSectionHeader("Permissions")
         
-        if let attrs = try? fm.attributesOfItem(atPath: url.path) {
+        if let attrs = attributes(for: url) {
             if let posix = attrs[.posixPermissions] as? NSNumber {
                 addInfoRow("Permissions:", String(format: "%o", posix.intValue))
             }
@@ -178,10 +178,8 @@ public final class GetInfoWindowController: NSWindowController {
         // Calculate total size
         var totalSize: Int64 = 0
         var kinds = Set<String>()
-        let fm = FileManager.default
-        
         for url in urls {
-            if let attrs = try? fm.attributesOfItem(atPath: url.path),
+            if let attrs = attributes(for: url),
                let size = attrs[.size] as? Int64 {
                 totalSize += size
             }
@@ -233,6 +231,22 @@ public final class GetInfoWindowController: NSWindowController {
         sep.translatesAutoresizingMaskIntoConstraints = false
         contentStack.addArrangedSubview(sep)
         sep.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+    }
+
+    private func attributes(for url: URL) -> [FileAttributeKey: Any]? {
+        do {
+            return try FileManager.default.attributesOfItem(atPath: url.path)
+        } catch {
+            AppLogger.shared.warning(
+                "Failed to read file attributes for Get Info",
+                category: .ui,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
     
     private func getFileKind(_ url: URL) -> String {

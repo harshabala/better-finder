@@ -119,8 +119,11 @@ final class SharedIndexMap {
 
 
         var cursor = Int(block.offset)
-        for _ in 0..<block.count {
-            guard let entry = readEntry(data: data, cursor: &cursor) else { break }
+        for i in 0..<block.count {
+            guard let entry = readEntry(data: data, cursor: &cursor) else {
+                AppLogger.shared.warning("SharedIndexMap: corrupt entry at index \(i) in block for parent '\(parent)'", category: .indexing)
+                break
+            }
             // Verify parent matches (hash collision check)
             guard entry.parent == parent else { continue }
             if !includeHidden && entry.isHidden { continue }
@@ -222,7 +225,7 @@ final class SharedIndexMap {
         }
 
         if mapSignature == nil || !signaturesEqual(mapSignature!, mapSig) {
-            guard let data = try? Data(contentsOf: mapURL, options: [.mappedIfSafe]) else {
+            guard let data = mappedData(from: mapURL, context: "primary map load") else {
                 markMapUnavailableLocked(signature: mapSig)
                 return
             }
@@ -252,7 +255,7 @@ final class SharedIndexMap {
             }
 
             if deltaSignature == nil || !signaturesEqual(deltaSignature!, deltaSig) {
-                if let data = try? Data(contentsOf: deltaURL, options: [.mappedIfSafe]) {
+                if let data = mappedData(from: deltaURL, context: "delta load") {
                     applyDeltaLegacy(data: data)
                 }
                 deltaSignature = deltaSig
@@ -261,21 +264,27 @@ final class SharedIndexMap {
     }
 
     private func parseMapHeader(data: Data) -> Bool {
-        guard data.count >= 16 else { return false }
+        guard data.count >= 16 else {
+            AppLogger.shared.warning("SharedIndexMap: file too small for header (\(data.count) bytes)", category: .indexing)
+            return false
+        }
         var cursor = 0
 
         guard let magic = readBytes(data: data, cursor: &cursor, count: 8),
               let magicString = String(data: magic, encoding: .utf8),
               magicString.hasPrefix("BFIMAP") else {
+            AppLogger.shared.warning("SharedIndexMap: bad magic bytes — file may be corrupt", category: .indexing)
             return false
         }
 
         guard let version = readUInt32(data: data, cursor: &cursor),
               let count = readUInt32(data: data, cursor: &cursor) else {
+            AppLogger.shared.warning("SharedIndexMap: failed to read version/count from header", category: .indexing)
             return false
         }
 
         guard count <= maxEntryCountLimit else {
+            AppLogger.shared.warning("SharedIndexMap: entry count \(count) exceeds limit \(maxEntryCountLimit) — file may be corrupt", category: .indexing)
             return false
         }
 
@@ -289,6 +298,7 @@ final class SharedIndexMap {
             // v2 format: read parent table offset and load parent blocks
             guard let tableOffset = readUInt64(data: data, cursor: &cursor),
                   tableOffset < UInt64(data.count) else {
+                AppLogger.shared.warning("SharedIndexMap: invalid parent table offset in v2 map", category: .indexing)
                 return false
             }
             parentTableOffset = tableOffset
@@ -303,11 +313,15 @@ final class SharedIndexMap {
     }
 
     private func loadParentTable(data: Data) -> Bool {
-        guard parentTableOffset < UInt64(data.count) else { return false }
+        guard parentTableOffset < UInt64(data.count) else {
+            AppLogger.shared.warning("SharedIndexMap: parent table offset beyond data bounds", category: .indexing)
+            return false
+        }
         var cursor = Int(parentTableOffset)
 
         guard let blockCount = readUInt32(data: data, cursor: &cursor),
               blockCount <= maxParentBlockCountLimit else {
+            AppLogger.shared.warning("SharedIndexMap: parent block count exceeds limit or unreadable", category: .indexing)
             return false
         }
 
@@ -475,7 +489,7 @@ final class SharedIndexMap {
     }
 
     private func signature(for url: URL) -> Signature? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        guard let attrs = fileAttributes(for: url) else { return nil }
         let mod = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
         let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
         return (mod, size)
@@ -500,5 +514,38 @@ final class SharedIndexMap {
     static func deltaURL() -> URL? {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         return support?.appendingPathComponent("BetterFinder/index-map.delta")
+    }
+
+    private func mappedData(from url: URL, context: String) -> Data? {
+        do {
+            return try Data(contentsOf: url, options: [.mappedIfSafe])
+        } catch {
+            AppLogger.shared.warning(
+                "Shared index map read failed",
+                category: .indexing,
+                metadata: [
+                    "context": context,
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
+    }
+
+    private func fileAttributes(for url: URL) -> [FileAttributeKey: Any]? {
+        do {
+            return try FileManager.default.attributesOfItem(atPath: url.path)
+        } catch {
+            AppLogger.shared.debug(
+                "Shared index map attribute lookup failed",
+                category: .indexing,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
 }

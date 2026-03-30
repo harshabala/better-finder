@@ -27,9 +27,14 @@ public final class TrashManager {
                     }
                 } catch {
                     errors.append(error)
-                    #if DEBUG
-                    print("[TrashManager] Failed to trash \(url.lastPathComponent): \(error)")
-                    #endif
+                    AppLogger.shared.error(
+                        "Failed to move item to trash",
+                        category: .fileOperations,
+                        metadata: [
+                            "path": url.path,
+                            "error": error.localizedDescription
+                        ]
+                    )
                 }
             }
             
@@ -62,11 +67,13 @@ public final class TrashManager {
         if let appleScript = NSAppleScript(source: script) {
             var error: NSDictionary?
             appleScript.executeAndReturnError(&error)
-            #if DEBUG
             if let error = error {
-                print("[TrashManager] Empty trash error: \(error)")
+                AppLogger.shared.error(
+                    "Finder empty trash AppleScript failed",
+                    category: .fileOperations,
+                    metadata: ["error": error.description]
+                )
             }
-            #endif
         }
     }
     

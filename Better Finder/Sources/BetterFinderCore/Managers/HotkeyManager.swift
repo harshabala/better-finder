@@ -138,12 +138,20 @@ public class HotkeyManager: ObservableObject {
     private func loadHotkeys() {
         hotkeys = Self.defaults
         
-        if let data = UserDefaults.standard.data(forKey: userDefaultsKey),
-           let saved = try? JSONDecoder().decode([String: Shortcut].self, from: data) {
-            for (actionRaw, shortcut) in saved {
-                if let action = Action(rawValue: actionRaw) {
-                    hotkeys[action] = shortcut
+        if let data = UserDefaults.standard.data(forKey: userDefaultsKey) {
+            do {
+                let saved = try JSONDecoder().decode([String: Shortcut].self, from: data)
+                for (actionRaw, shortcut) in saved {
+                    if let action = Action(rawValue: actionRaw) {
+                        hotkeys[action] = shortcut
+                    }
                 }
+            } catch {
+                AppLogger.shared.warning(
+                    "Failed to decode custom hotkeys; using defaults",
+                    category: .app,
+                    metadata: ["error": error.localizedDescription]
+                )
             }
         }
     }
@@ -151,8 +159,15 @@ public class HotkeyManager: ObservableObject {
     /// Save hotkeys to UserDefaults
     private func saveHotkeys() {
         let dict = Dictionary(uniqueKeysWithValues: hotkeys.map { ($0.key.rawValue, $0.value) })
-        if let data = try? JSONEncoder().encode(dict) {
+        do {
+            let data = try JSONEncoder().encode(dict)
             UserDefaults.standard.set(data, forKey: userDefaultsKey)
+        } catch {
+            AppLogger.shared.error(
+                "Failed to encode custom hotkeys",
+                category: .app,
+                metadata: ["error": error.localizedDescription]
+            )
         }
     }
     

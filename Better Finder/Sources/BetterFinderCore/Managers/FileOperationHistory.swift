@@ -117,9 +117,15 @@ public final class FileOperationHistory {
             try FileManager.default.moveItem(at: source, to: destination)
             return true
         } catch {
-            #if DEBUG
-            print("[FileOperationHistory] Move failed: \(error)")
-            #endif
+            AppLogger.shared.error(
+                "Undo/redo move failed",
+                category: .fileOperations,
+                metadata: [
+                    "source": source.path,
+                    "destination": destination.path,
+                    "error": error.localizedDescription
+                ]
+            )
             return false
         }
     }
@@ -129,9 +135,15 @@ public final class FileOperationHistory {
             try FileManager.default.copyItem(at: source, to: destination)
             return true
         } catch {
-            #if DEBUG
-            print("[FileOperationHistory] Copy failed: \(error)")
-            #endif
+            AppLogger.shared.error(
+                "Undo/redo copy failed",
+                category: .fileOperations,
+                metadata: [
+                    "source": source.path,
+                    "destination": destination.path,
+                    "error": error.localizedDescription
+                ]
+            )
             return false
         }
     }
@@ -141,9 +153,14 @@ public final class FileOperationHistory {
             try FileManager.default.removeItem(at: url)
             return true
         } catch {
-            #if DEBUG
-            print("[FileOperationHistory] Delete failed: \(error)")
-            #endif
+            AppLogger.shared.error(
+                "Undo/redo delete failed",
+                category: .fileOperations,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
             return false
         }
     }

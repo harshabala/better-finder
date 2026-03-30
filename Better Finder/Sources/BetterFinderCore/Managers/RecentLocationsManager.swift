@@ -14,7 +14,7 @@ final class RecentLocationsManager {
     }
     
     func recordVisit(to url: URL) {
-        guard url.hasDirectoryPath || (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+        guard url.hasDirectoryPath || isDirectory(url) else {
             return
         }
         
@@ -45,6 +45,22 @@ final class RecentLocationsManager {
     private func saveRecents() {
         let paths = recentLocations.map { $0.path }
         UserDefaults.standard.set(paths, forKey: userDefaultsKey)
+    }
+
+    private func isDirectory(_ url: URL) -> Bool {
+        do {
+            return try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+        } catch {
+            AppLogger.shared.debug(
+                "Recent location directory probe failed",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return false
+        }
     }
 }
 

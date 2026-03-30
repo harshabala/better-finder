@@ -60,6 +60,7 @@ class FileListController: NSViewController {
     private var indexingProgressIndicator: NSProgressIndicator?
     private var indexingPercentLabel: NSTextField?
     private var indexingActionButton: NSButton?
+    private var truncationLabel: NSTextField?
     private var hasFullDiskAccess = false
     
     // MARK: - Settings
@@ -291,6 +292,16 @@ class FileListController: NSViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.refreshPermissionStatus()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .flattenedResultsTruncated)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self, self.flattenedMode else { return }
+                let limit = notification.userInfo?["limit"] as? Int ?? 20_000
+                self.truncationLabel?.stringValue = "Showing first \(NumberFormatter.localizedString(from: NSNumber(value: limit), number: .decimal)) items — use search to find specific files"
+                self.truncationLabel?.isHidden = false
             }
             .store(in: &cancellables)
 
@@ -600,7 +611,18 @@ class FileListController: NSViewController {
                         )
                         self.activeSearchSpanID = nil
                     }
-                    print("Search error: \(error)")
+                    AppLogger.shared.error(
+                        "Local search failed",
+                        category: .search,
+                        metadata: [
+                            "path": self.currentDirectory.path,
+                            "query": query,
+                            "error": error.localizedDescription
+                        ]
+                    )
+                    await MainActor.run {
+                        self.indexingStatusLabel?.stringValue = "Search failed"
+                    }
                 }
             }
         }
@@ -715,6 +737,9 @@ class FileListController: NSViewController {
         flattenedMode = enabled
         pathBar.setFlattenedEnabled(enabled)
         updateFilterBarVisibility()
+        if !enabled {
+            truncationLabel?.isHidden = true
+        }
         loadDirectory(currentDirectory)
     }
 
@@ -810,7 +835,27 @@ class FileListController: NSViewController {
     
     private func showError(_ error: Error) {
         indexingStatusLabel?.stringValue = "Folder load error"
-        DebugLogger.shared.log("FileListController: load error - \(error.localizedDescription)")
+        AppLogger.shared.error(
+            "Directory load failed",
+            category: .storage,
+            metadata: [
+                "path": currentDirectory.path,
+                "error": error.localizedDescription
+            ]
+        )
+    }
+
+    private func showFileOperationError(_ action: String, source: URL, destination: URL? = nil, error: Error) {
+        indexingStatusLabel?.stringValue = "\(action) failed"
+        var metadata: [String: String] = [
+            "action": action,
+            "source": source.path,
+            "error": error.localizedDescription
+        ]
+        if let destination {
+            metadata["destination"] = destination.path
+        }
+        AppLogger.shared.error("File operation failed", category: .fileOperations, metadata: metadata)
     }
 
     private static func makeDefaultListView() -> (NSView & FileListViewProtocol) {
@@ -818,11 +863,15 @@ class FileListController: NSViewController {
         let metalOptIn = env == "1" || env.lowercased() == "true"
         let shouldUseMetal = metalOptIn && SettingsManager.shared.useMetalList && MTLCreateSystemDefaultDevice() != nil
         if shouldUseMetal {
-            DebugLogger.shared.log("FileListController: Using MetalFileListView")
+            AppLogger.shared.info("Using Metal file list view", category: .ui)
             return MetalFileListView(frame: .zero)
         }
         if SettingsManager.shared.useMetalList && !metalOptIn {
-            DebugLogger.shared.log("FileListController: Metal list requested but disabled in safe mode (set BF_ENABLE_METAL_LIST=1 to opt in)")
+            AppLogger.shared.notice(
+                "Metal list requested but disabled in safe mode",
+                category: .ui,
+                metadata: ["env_var": "BF_ENABLE_METAL_LIST"]
+            )
         }
         return ModernFileListView(frame: .zero)
     }
@@ -964,7 +1013,7 @@ extension FileListController: ModernFileListDelegate {
                 try fileManager.moveItem(at: srcURL, to: destURL)
                 count += 1
             } catch {
-                print("Failed to move \(srcURL.lastPathComponent): \(error)")
+                showFileOperationError("Move", source: srcURL, destination: destURL, error: error)
                 success = false
             }
         }
@@ -1051,7 +1100,11 @@ extension FileListController: ModernFileListDelegate {
     @objc private func contextDuplicate() {
         guard let url = selectedFile?.url else { return }
         let dest = url.deletingLastPathComponent().appendingPathComponent(url.deletingPathExtension().lastPathComponent + " copy").appendingPathExtension(url.pathExtension)
-        try? FileManager.default.copyItem(at: url, to: dest)
+        do {
+            try FileManager.default.copyItem(at: url, to: dest)
+        } catch {
+            showFileOperationError("Duplicate", source: url, destination: dest, error: error)
+        }
         loadDirectory(currentDirectory)
     }
     
@@ -1087,7 +1140,7 @@ extension FileListController: ModernFileListDelegate {
             do {
                 try fileManager.copyItem(at: srcURL, to: destURL)
             } catch {
-                print("Paste failed for \(srcURL.lastPathComponent): \(error)")
+                showFileOperationError("Paste", source: srcURL, destination: destURL, error: error)
             }
         }
         loadDirectory(currentDirectory)
@@ -1259,6 +1312,13 @@ private extension FileListController {
         permissionButton.controlSize = .small
         self.permissionActionButton = permissionButton
         contentStack.addArrangedSubview(permissionButton)
+
+        let truncationInfo = NSTextField(labelWithString: "")
+        truncationInfo.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        truncationInfo.textColor = .systemOrange
+        truncationInfo.isHidden = true
+        self.truncationLabel = truncationInfo
+        contentStack.addArrangedSubview(truncationInfo)
 
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false

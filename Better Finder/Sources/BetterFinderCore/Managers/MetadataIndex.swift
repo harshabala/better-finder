@@ -23,8 +23,8 @@ final class MetadataIndex {
     private var dbPath: String?
     private var dirtyDirectories = Set<String>()
     private var writeOperationCount = 0
-    private let walCheckpointInterval = 64
-    private let walHardLimitBytes: UInt64 = 512 * 1024 * 1024
+    private let walCheckpointInterval = 32
+    private let walHardLimitBytes: UInt64 = 128 * 1024 * 1024
 
     private init() {
         queue.sync {
@@ -100,6 +100,48 @@ final class MetadataIndex {
             let lastScan = sqlite3_column_double(statement, 1)
             return (mtime, lastScan)
         }
+    }
+
+    /// Returns directories whose stored mtime differs from the current filesystem mtime,
+    /// indicating they need re-indexing.
+    func staleDirectories(among paths: [String]) -> [String] {
+        return queue.sync {
+            guard db != nil else { return paths }
+            var stale: [String] = []
+            for path in paths {
+                let normalized = IndexingPaths.normalize(path)
+                if let state = directoryStateUnsafe(path: normalized) {
+                    // Compare stored mtime against current filesystem mtime
+                    let fm = FileManager.default
+                    let url = URL(fileURLWithPath: normalized)
+                    if let currentMtime = try? fm.attributesOfItem(atPath: url.path)[.modificationDate] as? Date {
+                        let currentTimestamp = currentMtime.timeIntervalSince1970
+                        if abs(currentTimestamp - state.mtime) > 1.0 {
+                            stale.append(normalized)
+                        }
+                    } else {
+                        stale.append(normalized) // Can't read → treat as stale
+                    }
+                } else {
+                    stale.append(normalized) // Not in index → needs indexing
+                }
+            }
+            return stale
+        }
+    }
+
+    /// Non-locking version of directoryState for use within queue.sync blocks.
+    private func directoryStateUnsafe(path: String) -> (mtime: TimeInterval, lastScan: TimeInterval)? {
+        guard db != nil else { return nil }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let sql = "SELECT mtime, last_scan FROM directories WHERE path = ? LIMIT 1;"
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+        sqlite3_bind_text(statement, 1, (path as NSString).utf8String, -1, sqliteTransient)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        let mtime = sqlite3_column_double(statement, 0)
+        let lastScan = sqlite3_column_double(statement, 1)
+        return (mtime, lastScan)
     }
 
     func listChildren(parentPath: String, includeHidden: Bool) -> [FileMetadata] {
@@ -304,21 +346,33 @@ final class MetadataIndex {
                          _ = self.execute("ROLLBACK;")
                     }
                 } else {
-                    DebugLogger.shared.log("MetadataIndex: Busy/Locked, retrying \(retries + 1)/5")
+                    AppLogger.shared.warning(
+                        "Metadata index busy or locked; retrying write transaction",
+                        category: .metadata,
+                        metadata: [
+                            "path": parentPath,
+                            "attempt": "\(retries + 1)"
+                        ]
+                    )
                     Thread.sleep(forTimeInterval: 0.1 * Double(retries + 1))
                 }
                 retries += 1
             }
             if !success {
-                let msg = "MetadataIndex: Failed to update children for \(parentPath) after retries"
-                DebugLogger.shared.log(msg)
-                print(msg)
+                AppLogger.shared.error(
+                    "Metadata index failed to update directory after retries",
+                    category: .metadata,
+                    metadata: ["path": parentPath]
+                )
                 DispatchQueue.main.async {
-                    let alert = NSAlert()
-                    alert.messageText = "Indexing Error"
-                    alert.informativeText = "The application couldn't write to the index due to a database lock. Please restart the app if this persists.\nPath: \(parentPath)"
-                    alert.alertStyle = .critical
-                    alert.runModal()
+                    NotificationCenter.default.post(
+                        name: .metadataIndexError,
+                        object: nil,
+                        userInfo: [
+                            "path": parentPath,
+                            "message": "The application couldn't write to the index due to a database lock. Please restart the app if this persists."
+                        ]
+                    )
                 }
             }
         }
@@ -435,16 +489,28 @@ final class MetadataIndex {
         } else {
             let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             guard let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true) else { return }
-            try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+            do {
+                try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+            } catch {
+                AppLogger.shared.error(
+                    "Failed to create metadata index directory",
+                    category: .metadata,
+                    metadata: [
+                        "path": appDir.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+                return
+            }
             dbPath = appDir.appendingPathComponent("metadata-index.sqlite").path
         }
 
         self.dbPath = dbPath
         if sqlite3_open(dbPath, &db) != SQLITE_OK {
             db = nil
-            print("MetadataIndex: openDatabase failed for \(dbPath)")
+            AppLogger.shared.error("Failed to open metadata index database", category: .metadata, metadata: ["path": dbPath])
         } else {
-            print("MetadataIndex: openDatabase success for \(dbPath), db handle: \(db!)")
+            AppLogger.shared.info("Metadata index database opened", category: .metadata, metadata: ["path": dbPath])
             // Enable WAL mode for better concurrency (only for file-based DBs)
             if dbPath != ":memory:" {
                 execute("PRAGMA journal_mode = WAL;")
@@ -545,7 +611,7 @@ final class MetadataIndex {
     @discardableResult
     private func execute(_ sql: String) -> Int32 {
         guard let db = db else { 
-            print("MetadataIndex: execute failed - db is nil")
+            AppLogger.shared.error("Metadata index execute called with nil database", category: .metadata)
             return SQLITE_ERROR
         }
         var error: UnsafeMutablePointer<Int8>?
@@ -553,7 +619,15 @@ final class MetadataIndex {
         if result != SQLITE_OK {
             let msg = error != nil ? String(cString: error!) : "unknown error"
             if result != SQLITE_BUSY && result != SQLITE_LOCKED {
-                print("MetadataIndex: SQL error executing \(sql): \(msg)")
+                AppLogger.shared.error(
+                    "Metadata index SQL execution failed",
+                    category: .metadata,
+                    metadata: [
+                        "sql": sql,
+                        "error": msg,
+                        "sqlite_result": "\(result)"
+                    ]
+                )
             }
             if error != nil { sqlite3_free(error) }
         }
@@ -586,10 +660,10 @@ final class MetadataIndex {
 
     private func upsertEntries(_ items: [IndexedEntry]) {
         guard !items.isEmpty else { 
-            print("MetadataIndex: upsertEntries called with empty list")
+            AppLogger.shared.debug("Metadata index upsert called with empty entry list", category: .metadata)
             return 
         }
-        print("MetadataIndex: upserting \(items.count) entries")
+        AppLogger.shared.debug("Metadata index upserting entries", category: .metadata, metadata: ["count": "\(items.count)"])
         let sql = """
         INSERT INTO files (path, parent, name, extension, is_dir, is_hidden, size, mtime)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -606,7 +680,14 @@ final class MetadataIndex {
         let preRes = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
         if preRes != SQLITE_OK {
             let msg = String(cString: sqlite3_errmsg(db))
-            print("MetadataIndex: upsert prepare failed: \(msg) (\(preRes))")
+            AppLogger.shared.error(
+                "Metadata index upsert prepare failed",
+                category: .metadata,
+                metadata: [
+                    "error": msg,
+                    "sqlite_result": "\(preRes)"
+                ]
+            )
             return
         }
         defer { sqlite3_finalize(statement) }
@@ -623,11 +704,18 @@ final class MetadataIndex {
             
             let res = sqlite3_step(statement)
             if res != SQLITE_DONE {
-                print("MetadataIndex: upsert step failed for \(item.path): \(res)")
+                AppLogger.shared.error(
+                    "Metadata index upsert step failed",
+                    category: .metadata,
+                    metadata: [
+                        "path": item.path,
+                        "sqlite_result": "\(res)"
+                    ]
+                )
             }
             sqlite3_reset(statement)
         }
-        print("MetadataIndex: upserted \(items.count) entries successfully")
+        AppLogger.shared.debug("Metadata index upsert completed", category: .metadata, metadata: ["count": "\(items.count)"])
         maybeCheckpointWal(afterWrite: true)
     }
 
@@ -690,16 +778,41 @@ final class MetadataIndex {
             if writeOperationCount >= walCheckpointInterval {
                 writeOperationCount = 0
                 // If WAL is huge (over hard limit), force TRUNCATE to reclaim disk space immediately
-                if let dbPath = self.dbPath, 
-                   let attrs = try? FileManager.default.attributesOfItem(atPath: dbPath + "-wal"),
-                   let size = attrs[.size] as? UInt64, 
-                   size > walHardLimitBytes {
-                     print("MetadataIndex: WAL size \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) exceeds limit, forcing TRUNCATE")
-                     execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                if let dbPath = self.dbPath {
+                    do {
+                        let attrs = try FileManager.default.attributesOfItem(atPath: dbPath + "-wal")
+                        if let size = attrs[.size] as? UInt64, size > walHardLimitBytes {
+                            AppLogger.shared.warning(
+                                "Metadata index WAL exceeded hard limit; forcing checkpoint truncate",
+                                category: .metadata,
+                                metadata: [
+                                    "path": dbPath,
+                                    "wal_size": ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+                                ]
+                            )
+                            execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                        } else {
+                            execute("PRAGMA wal_checkpoint(PASSIVE);")
+                        }
+                    } catch {
+                        AppLogger.shared.debug(
+                            "Failed to inspect metadata index WAL size; using passive checkpoint",
+                            category: .metadata,
+                            metadata: [
+                                "path": dbPath,
+                                "error": error.localizedDescription
+                            ]
+                        )
+                        execute("PRAGMA wal_checkpoint(RESTART);")
+                    }
                 } else {
-                     execute("PRAGMA wal_checkpoint(PASSIVE);")
+                    execute("PRAGMA wal_checkpoint(RESTART);")
                 }
             }
         }
     }
+}
+
+extension Notification.Name {
+    static let metadataIndexError = Notification.Name("metadataIndexError")
 }

@@ -87,7 +87,7 @@ class ModernSidebarView: NSView {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         let rootURL = URL(fileURLWithPath: "/")
-        let rootName = (try? rootURL.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? "Macintosh HD"
+        let rootName = volumeName(for: rootURL) ?? "Macintosh HD"
         
         let places: [(String, URL, String, Bool)] = [
             ("My Computer", URL.myComputer, "desktopcomputer", false),
@@ -214,6 +214,22 @@ class ModernSidebarView: NSView {
             return ["root": item.url.path, "query": query]
         }
         UserDefaults.standard.set(entries, forKey: "FlattenedSearches")
+    }
+
+    private func volumeName(for url: URL) -> String? {
+        do {
+            return try url.resourceValues(forKeys: [.volumeNameKey]).volumeName
+        } catch {
+            AppLogger.shared.debug(
+                "Sidebar volume name lookup failed",
+                category: .ui,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
 }
 

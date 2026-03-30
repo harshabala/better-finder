@@ -35,7 +35,7 @@ public actor AsyncFileManager {
         showHidden: Bool = false
     ) -> AsyncThrowingStream<[FileMetadata], Error> {
         
-        DebugLogger.shared.log("AsyncFileManager: contentsOfDirectory request for \(url.path)")
+        AppLogger.shared.debug("Directory contents requested", category: .storage, metadata: ["path": url.path])
         return AsyncThrowingStream { continuation in
             let task = Task {
                 let key = cacheKey(url: url, showHidden: showHidden, flattened: false)
@@ -84,7 +84,14 @@ public actor AsyncFileManager {
                         includingPropertiesForKeys: resourceKeys,
                         options: enumerationOptions,
                         errorHandler: { failingURL, error in
-                            DebugLogger.shared.log("AsyncFileManager: Enumerator error at \(failingURL.path): \(error)")
+                            AppLogger.shared.warning(
+                                "Directory enumeration error",
+                                category: .storage,
+                                metadata: [
+                                    "path": failingURL.path,
+                                    "error": error.localizedDescription
+                                ]
+                            )
                             return true
                         }
                     ) else {
@@ -104,7 +111,7 @@ public actor AsyncFileManager {
                     while let fileURL = enumerator.nextObject() as? URL {
                         if Task.isCancelled { break }
                         
-                        let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
+                        let values = self.resourceValues(for: fileURL, keys: Set(resourceKeys))
                         if let metadata = MetadataHotCache.shared.metadata(for: fileURL, resourceValues: values) {
                             batch.append(metadata)
                             allFiles.append(metadata)
@@ -137,10 +144,24 @@ public actor AsyncFileManager {
                         )
                     }
                     
-                    DebugLogger.shared.log("AsyncFileManager: Finished loading \(directoryPath). Items: \(allFiles.count)")
+                    AppLogger.shared.debug(
+                        "Directory contents loaded",
+                        category: .storage,
+                        metadata: [
+                            "path": directoryPath,
+                            "item_count": "\(allFiles.count)"
+                        ]
+                    )
                     continuation.finish()
                 } catch {
-                    DebugLogger.shared.log("AsyncFileManager: Error loading \(directoryPath): \(error)")
+                    AppLogger.shared.error(
+                        "Directory contents load failed",
+                        category: .storage,
+                        metadata: [
+                            "path": directoryPath,
+                            "error": error.localizedDescription
+                        ]
+                    )
                     continuation.finish(throwing: error)
                     return
                 }
@@ -184,6 +205,9 @@ public actor AsyncFileManager {
                         continuation.yield(Array(sorted[i..<end]))
                         i = end
                     }
+                    if indexed.count >= maxFlattenedResults {
+                        Self.postTruncationNotification(count: indexed.count, limit: maxFlattenedResults)
+                    }
                     cache[key] = indexed
                     cacheDates[key] = Date()
                     continuation.finish()
@@ -206,6 +230,11 @@ public actor AsyncFileManager {
                     includingPropertiesForKeys: resourceKeys,
                     options: options
                 ) else {
+                    AppLogger.shared.warning(
+                        "Failed to create flattened directory enumerator",
+                        category: .storage,
+                        metadata: ["path": url.path]
+                    )
                     continuation.finish()
                     return
                 }
@@ -218,7 +247,7 @@ public actor AsyncFileManager {
                     if Task.isCancelled { break }
                     if allFiles.count >= maxFlattenedResults { break }
                     guard let fileURL = next as? URL else { continue }
-                    let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
+                    let values = self.resourceValues(for: fileURL, keys: Set(resourceKeys))
                     if let metadata = MetadataHotCache.shared.metadata(for: fileURL, resourceValues: values) {
                         batch.append(metadata)
                         allFiles.append(metadata)
@@ -233,7 +262,11 @@ public actor AsyncFileManager {
                 if !batch.isEmpty {
                     continuation.yield(sortBatch(batch, by: sort))
                 }
-                
+
+                if allFiles.count >= maxFlattenedResults {
+                    Self.postTruncationNotification(count: allFiles.count, limit: maxFlattenedResults)
+                }
+
                 cache[key] = allFiles
                 cacheDates[key] = Date()
                 continuation.finish()
@@ -267,6 +300,11 @@ public actor AsyncFileManager {
                     includingPropertiesForKeys: [], // Load properties later only for matches to save mem
                     options: options
                 ) else {
+                    AppLogger.shared.warning(
+                        "Failed to create search enumerator",
+                        category: .search,
+                        metadata: ["path": directory.path]
+                    )
                     continuation.resume(returning: [])
                     return
                 }
@@ -313,6 +351,11 @@ public actor AsyncFileManager {
                     includingPropertiesForKeys: [],
                     options: options
                 ) else {
+                    AppLogger.shared.warning(
+                        "Failed to create fuzzy search enumerator",
+                        category: .search,
+                        metadata: ["path": directory.path]
+                    )
                     continuation.resume(returning: [])
                     return
                 }
@@ -352,12 +395,53 @@ public actor AsyncFileManager {
         "\(flattened ? "flat" : "dir")|\(url.path)|\(showHidden)"
     }
     
+    private func resourceValues(for url: URL, keys: Set<URLResourceKey>) -> URLResourceValues? {
+        do {
+            return try url.resourceValues(forKeys: keys)
+        } catch {
+            AppLogger.shared.debug(
+                "Failed to read URL resource values",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
+    }
+
+    private static func postTruncationNotification(count: Int, limit: Int) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .flattenedResultsTruncated,
+                object: nil,
+                userInfo: ["count": count, "limit": limit]
+            )
+        }
+    }
+
     private func directoryMTime(_ url: URL) -> TimeInterval? {
-        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-        return values?.contentModificationDate?.timeIntervalSince1970
+        do {
+            return try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970
+        } catch {
+            AppLogger.shared.debug(
+                "Failed to read directory modification time",
+                category: .storage,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
 }
 
 public enum SortOption {
     case name, date, size, type
+}
+
+extension Notification.Name {
+    static let flattenedResultsTruncated = Notification.Name("flattenedResultsTruncated")
 }

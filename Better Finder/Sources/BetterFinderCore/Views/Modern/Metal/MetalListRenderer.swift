@@ -129,10 +129,12 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         self.commandQueue = device.makeCommandQueue()!
         self.pipelineState = Self.makePipeline(device: device)
         if self.pipelineState == nil {
-            let msg = "MetalListRenderer: Warning - Pipeline state is nil. Rendering will be disabled. Shaders missing from bundle?"
-            DebugLogger.shared.log(msg)
+            AppLogger.shared.warning(
+                "Metal pipeline unavailable; rendering disabled",
+                category: .ui
+            )
         } else {
-             DebugLogger.shared.log("MetalListRenderer: Pipeline created successfully")
+            AppLogger.shared.info("Metal pipeline created successfully", category: .ui)
         }
         self.samplerState = Self.makeSampler(device: device)
 
@@ -191,7 +193,11 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         // Log stalls in debug builds
         #if DEBUG
         if frameDuration > 0.016 {
-            DebugLogger.shared.log("[MetalListRenderer] Stall: \(String(format: "%.2f", frameDuration * 1000))ms (dropped frame)")
+            AppLogger.shared.debug(
+                "Metal frame exceeded 16ms budget",
+                category: .ui,
+                metadata: ["duration_ms": String(format: "%.2f", frameDuration * 1000)]
+            )
         }
         #endif
     }
@@ -430,8 +436,8 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
                         entryAlpha = eased
                         y += CGFloat((1.0 - eased) * 15.0) // Slide up from 15px down
                     } else if row == endRow && elapsed > (Double(endRow - visibleStartRow) * stagger + duration) {
-                        // All visible items finished
-                        // isEnteringDirectory = false // We'll clear it when everything's done
+                        // All visible items have completed their animation
+                        isEnteringDirectory = false
                     }
                 }
 
@@ -829,22 +835,39 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
             ]
             for candidate in candidates {
                 if let bundleURL = candidate?.appendingPathComponent(bundleName + ".bundle"),
-                   let resourceBundle = Bundle(url: bundleURL),
-                   let lib = try? device.makeDefaultLibrary(bundle: resourceBundle) {
-                    return lib
+                   let resourceBundle = Bundle(url: bundleURL) {
+                    do {
+                        return try device.makeDefaultLibrary(bundle: resourceBundle)
+                    } catch {
+                        AppLogger.shared.debug(
+                            "Failed to load Metal shader library from candidate bundle",
+                            category: .ui,
+                            metadata: [
+                                "bundle": bundleURL.path,
+                                "error": error.localizedDescription
+                            ]
+                        )
+                    }
                 }
             }
             return device.makeDefaultLibrary()
         }()
 
         guard let library else {
-            DebugLogger.shared.log("MetalListRenderer: Failed to load Metal library from any bundle.")
+            AppLogger.shared.error("Failed to load Metal library from bundle or default device library", category: .ui)
             return nil
         }
         
         guard let vertexFunction = library.makeFunction(name: "list_vertex"),
               let fragmentFunction = library.makeFunction(name: "list_fragment") else {
-            DebugLogger.shared.log("MetalListRenderer: Failed to find shader functions 'list_vertex' or 'list_fragment'.")
+            AppLogger.shared.error(
+                "Failed to locate required Metal shader functions",
+                category: .ui,
+                metadata: [
+                    "vertex": "list_vertex",
+                    "fragment": "list_fragment"
+                ]
+            )
             return nil
         }
         
@@ -863,7 +886,11 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         do {
             return try device.makeRenderPipelineState(descriptor: desc)
         } catch {
-            DebugLogger.shared.log("MetalListRenderer: Pipeline creation failed: \(error)")
+            AppLogger.shared.error(
+                "Metal pipeline creation failed",
+                category: .ui,
+                metadata: ["error": error.localizedDescription]
+            )
             return nil
         }
     }

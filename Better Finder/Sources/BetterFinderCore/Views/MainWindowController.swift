@@ -29,6 +29,7 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
     private var displayMode: FileListDisplayMode = .list
     
     private var cancellables = Set<AnyCancellable>()
+    private var iconSizeThrottleWorkItem: DispatchWorkItem?
     
     // MARK: - Quick Look
     private var quickLookItems: [URL] = []
@@ -123,30 +124,22 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         sidebarItem.maximumThickness = DesignSystem.Layout.sidebarMaxWidth
         sidebarItem.canCollapse = true
         sidebarItem.holdingPriority = .init(250)
-        print("[MainWindowController] Adding sidebar to split view...")
         splitViewController.addSplitViewItem(sidebarItem)
-        print("[MainWindowController] Sidebar added")
         
         // Content
-        print("[MainWindowController] Creating content item...")
         contentItem = NSSplitViewItem(viewController: paneContainer)
         contentItem.minimumThickness = 400
         contentItem.holdingPriority = .init(100)
-        print("[MainWindowController] Adding content to split view...")
         splitViewController.addSplitViewItem(contentItem)
-        print("[MainWindowController] Content added")
         
         // Inspector
-        print("[MainWindowController] Creating inspector...")
         inspectorItem = NSSplitViewItem(viewController: inspectorController)
         inspectorItem.minimumThickness = DesignSystem.Layout.inspectorMinWidth
         inspectorItem.maximumThickness = DesignSystem.Layout.inspectorMaxWidth
         inspectorItem.canCollapse = true
         inspectorItem.isCollapsed = true
         inspectorItem.holdingPriority = .init(250)
-        print("[MainWindowController] Adding inspector to split view...")
         splitViewController.addSplitViewItem(inspectorItem)
-        print("[MainWindowController] Inspector added")
         
         // DON'T set contentViewController here - it triggers view loading during init!
         // Will be set in windowDidLoad() instead
@@ -173,11 +166,11 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         applyInitialSplitPositions()
         
         // Show the window
-        // Stability mode: disable window state restoration to avoid stale/invalid
-        // restored payloads causing blank startup windows.
-        window?.isRestorable = false
+        // Window state restoration is safe: restoreState(with:) validates URLs
+        // and falls back to home directory if the restored path is unreachable.
+        window?.isRestorable = true
         window?.identifier = NSUserInterfaceItemIdentifier("MainWindow")
-        window?.restorationClass = nil
+        window?.restorationClass = MainWindowController.self
 
         if let contentVC = contentViewController {
             window?.makeFirstResponder(contentVC)
@@ -191,12 +184,47 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         if let dir = paneContainer.activeFileListController()?.currentDirectoryURL() {
             coder.encode(dir, forKey: "CurrentDirectory")
         }
+        // Encode view state
+        coder.encode(displayMode == .grid ? "grid" : (displayMode == .columns ? "columns" : "list"), forKey: "DisplayMode")
+        coder.encode(flattenedMode, forKey: "FlattenedMode")
+        coder.encode(isShowingHomepage, forKey: "IsShowingHomepage")
     }
     
     override func restoreState(with coder: NSCoder) {
         super.restoreState(with: coder)
+
+        // Restore view mode
+        if let savedMode = coder.decodeObject(of: NSString.self, forKey: "DisplayMode") as String? {
+            let mode: FileListDisplayMode = savedMode == "grid" ? .grid : (savedMode == "columns" ? .columns : .list)
+            applyDisplayMode(mode, updateControl: true)
+        }
+
+        // Restore flattened mode
+        if coder.decodeBool(forKey: "FlattenedMode") {
+            setFlattenedMode(true)
+        }
+
+        // Restore homepage or directory
+        if coder.decodeBool(forKey: "IsShowingHomepage") {
+            showHomepage()
+            return
+        }
+
         if let url = coder.decodeObject(of: NSURL.self, forKey: "CurrentDirectory") as URL? {
-            let isReachable = (try? url.checkResourceIsReachable()) ?? false
+            let isReachable: Bool
+            do {
+                isReachable = try url.checkResourceIsReachable()
+            } catch {
+                AppLogger.shared.warning(
+                    "Failed to validate restored directory; falling back to home directory",
+                    category: .ui,
+                    metadata: [
+                        "path": url.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+                isReachable = false
+            }
             let target = isReachable ? url : FileManager.default.homeDirectoryForCurrentUser
             paneContainer.openDirectory(target, inNewTab: false)
         }
@@ -250,6 +278,7 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
     private func setupDelegates() {
         sidebarView.delegate = self
         paneContainer.setFileDelegate(self)
+        homepageController.delegate = self
     }
 
     @objc func showCommandPalette(_ sender: Any?) {
@@ -505,8 +534,7 @@ extension MainWindowController: NSToolbarDelegate {
         let item = NSToolbarItem(itemIdentifier: .init("iconSizeSlider"))
         
         let slider = NSSlider(value: Double(SettingsManager.shared.gridIconSize), minValue: 64, maxValue: 256, target: self, action: #selector(iconSizeSliderChanged(_:)))
-        // Stability mode: avoid high-frequency relayout churn while dragging.
-        slider.isContinuous = false
+        slider.isContinuous = true
         slider.widthAnchor.constraint(equalToConstant: 100).isActive = true
         slider.controlSize = .small
         
@@ -572,11 +600,12 @@ extension MainWindowController: NSToolbarDelegate {
     }
     
     @objc private func viewModeChanged(_ sender: NSSegmentedControl) {
+        // Segment order matches createViewModeItem: 0=Grid, 1=List, 2=Columns
         switch sender.selectedSegment {
         case 0:
-            applyDisplayMode(.list, updateControl: false)
-        case 1:
             applyDisplayMode(.grid, updateControl: false)
+        case 1:
+            applyDisplayMode(.list, updateControl: false)
         case 2:
             applyDisplayMode(.columns, updateControl: false)
         default:
@@ -596,7 +625,13 @@ extension MainWindowController: NSToolbarDelegate {
         SettingsManager.shared.gridIconSize = CGFloat(sender.doubleValue)
         guard let controller = paneContainer.activeFileListController(),
               controller.currentDisplayMode() == .grid else { return }
-        controller.triggerLayoutRefresh()
+        // Throttle layout refreshes to avoid churn during continuous dragging
+        iconSizeThrottleWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak controller] in
+            controller?.triggerLayoutRefresh()
+        }
+        iconSizeThrottleWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
     
     @objc func openTerminalHere(_ sender: Any?) {
@@ -637,9 +672,10 @@ extension MainWindowController: NSToolbarDelegate {
         paneContainer.setDisplayMode(mode)
         
         if updateControl {
+            // Segment order matches createViewModeItem: 0=Grid, 1=List, 2=Columns
             switch mode {
-            case .list: viewModeControl?.selectedSegment = 0
-            case .grid: viewModeControl?.selectedSegment = 1
+            case .grid: viewModeControl?.selectedSegment = 0
+            case .list: viewModeControl?.selectedSegment = 1
             case .columns: viewModeControl?.selectedSegment = 2
             }
         }
@@ -794,13 +830,48 @@ extension MainWindowController {
     func showHomepage() {
         guard !isShowingHomepage else { return }
         isShowingHomepage = true
-        contentItem.viewController = homepageController
+        crossfadeContentTo(homepageController)
     }
-    
+
     func showFileBrowser() {
         guard isShowingHomepage else { return }
         isShowingHomepage = false
-        contentItem.viewController = paneContainer
+        crossfadeContentTo(paneContainer)
+    }
+
+    private func crossfadeContentTo(_ newController: NSViewController) {
+        guard let contentView = contentItem.viewController?.view else {
+            contentItem.viewController = newController
+            return
+        }
+
+        // Snapshot the current content
+        guard let snapshot = contentView.bitmapImageRepForCachingDisplay(in: contentView.bounds) else {
+            contentItem.viewController = newController
+            return
+        }
+        contentView.cacheDisplay(in: contentView.bounds, to: snapshot)
+
+        let snapshotImage = NSImage(size: contentView.bounds.size)
+        snapshotImage.addRepresentation(snapshot)
+
+        let overlayView = NSImageView(image: snapshotImage)
+        overlayView.frame = contentView.bounds
+        overlayView.autoresizingMask = [.width, .height]
+        overlayView.wantsLayer = true
+
+        // Swap the view controller underneath
+        contentItem.viewController = newController
+        newController.view.addSubview(overlayView)
+
+        // Fade out the snapshot
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = DesignSystem.Animation.fast
+            ctx.timingFunction = DesignSystem.Animation.easeOut
+            overlayView.animator().alphaValue = 0
+        }, completionHandler: {
+            overlayView.removeFromSuperview()
+        })
     }
 }
 
@@ -823,6 +894,14 @@ extension MainWindowController: ModernSidebarDelegate {
     
     func sidebarDidSelectMyComputer(_ sidebar: ModernSidebarView) {
         showHomepage()
+    }
+}
+
+// MARK: - Homepage Delegate
+extension MainWindowController: HomepageDelegate {
+    func homepage(_ controller: HomepageViewController, didSelectURL url: URL) {
+        showFileBrowser()
+        paneContainer.openDirectory(url, inNewTab: false)
     }
 }
 

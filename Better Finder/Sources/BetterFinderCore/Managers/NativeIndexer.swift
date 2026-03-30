@@ -176,7 +176,7 @@ public final class NativeIndexer {
 
         // Check heartbeat file is recent
         let path = heartbeatFilePath()
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+        guard let attrs = fileAttributes(atPath: path),
               let modDate = attrs[.modificationDate] as? Date else {
             // No heartbeat yet - daemon may still be starting
             return process.isRunning
@@ -201,15 +201,15 @@ public final class NativeIndexer {
 
         // Check if we've failed too many times
         if consecutiveFailures >= maxConsecutiveFailures {
-            #if DEBUG
-            print("[NativeIndexer] Max consecutive failures reached, not restarting")
-            #endif
+            AppLogger.shared.warning(
+                "Native indexer daemon restart skipped after repeated failures",
+                category: .indexing,
+                metadata: ["failure_count": "\(consecutiveFailures)"]
+            )
             return false
         }
 
-        #if DEBUG
-        print("[NativeIndexer] Daemon unhealthy, attempting restart...")
-        #endif
+        AppLogger.shared.warning("Native indexer daemon unhealthy; attempting restart", category: .indexing)
 
         stopDaemon()
         return startDaemon(roots: args.roots, includeHidden: args.includeHidden, interval: args.interval)
@@ -228,5 +228,21 @@ public final class NativeIndexer {
     /// Reset failure count (call after successful manual intervention)
     public func resetFailures() {
         consecutiveFailures = 0
+    }
+
+    private func fileAttributes(atPath path: String) -> [FileAttributeKey: Any]? {
+        do {
+            return try FileManager.default.attributesOfItem(atPath: path)
+        } catch {
+            AppLogger.shared.debug(
+                "Failed to read native indexer heartbeat attributes",
+                category: .indexing,
+                metadata: [
+                    "path": path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
 }

@@ -123,7 +123,11 @@ public final class SystemStatsManager {
     }
     
     private func diskUsageFor(url: URL) -> DiskUsage? {
-        guard let values = try? url.resourceValues(forKeys: [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) else {
+        guard let values = resourceValues(
+            for: url,
+            keys: [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey],
+            context: "disk usage lookup"
+        ) else {
             return nil
         }
         let name = values.volumeName ?? url.lastPathComponent
@@ -282,7 +286,11 @@ public final class SystemStatsManager {
         }
         var total: Int64 = 0
         for case let fileURL as URL in enumerator {
-            guard let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+            guard let values = resourceValues(
+                for: fileURL,
+                keys: [.fileSizeKey, .isRegularFileKey],
+                context: "directory size scan"
+            ),
                   values.isRegularFile == true else { continue }
             total += Int64(values.fileSize ?? 0)
         }
@@ -290,14 +298,21 @@ public final class SystemStatsManager {
     }
     
     private func oldFilesSize(in directory: URL, olderThanDays days: Int) -> Int64 {
-        let fm = FileManager.default
         let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
-        guard let contents = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]) else {
+        guard let contents = Self.directoryContents(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
+            context: "old files size scan"
+        ) else {
             return 0
         }
         var total: Int64 = 0
         for url in contents {
-            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]) else { continue }
+            guard let values = resourceValues(
+                for: url,
+                keys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
+                context: "old file metadata scan"
+            ) else { continue }
             if let date = values.contentModificationDate, date < cutoff {
                 if values.isRegularFile == true {
                     total += Int64(values.fileSize ?? 0)
@@ -311,23 +326,106 @@ public final class SystemStatsManager {
     
     static func clearDirectory(_ url: URL, removeRoot: Bool) {
         let fm = FileManager.default
-        guard let contents = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) else { return }
+        guard let contents = directoryContents(at: url, includingPropertiesForKeys: nil, context: "clear directory") else { return }
         for item in contents {
-            try? fm.removeItem(at: item)
+            do {
+                try fm.removeItem(at: item)
+            } catch {
+                AppLogger.shared.warning(
+                    "Failed to remove optimization target item",
+                    category: .system,
+                    metadata: [
+                        "path": item.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
         }
         if removeRoot {
-            try? fm.removeItem(at: url)
+            do {
+                try fm.removeItem(at: url)
+            } catch {
+                AppLogger.shared.warning(
+                    "Failed to remove optimization target root directory",
+                    category: .system,
+                    metadata: [
+                        "path": url.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
         }
     }
     
     static func removeOldFiles(in directory: URL, olderThanDays days: Int) {
         let fm = FileManager.default
         let cutoff = Date().addingTimeInterval(-Double(days) * 86400)
-        guard let contents = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        guard let contents = directoryContents(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            context: "remove old files"
+        ) else { return }
         for url in contents {
-            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
+            guard let values = resourceValues(
+                for: url,
+                keys: [.contentModificationDateKey],
+                context: "old file removal metadata scan"
+            ),
                   let date = values.contentModificationDate, date < cutoff else { continue }
-            try? fm.removeItem(at: url)
+            do {
+                try fm.removeItem(at: url)
+            } catch {
+                AppLogger.shared.warning(
+                    "Failed to remove old file during optimization",
+                    category: .system,
+                    metadata: [
+                        "path": url.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
+        }
+    }
+
+    private func resourceValues(for url: URL, keys: Set<URLResourceKey>, context: String) -> URLResourceValues? {
+        Self.resourceValues(for: url, keys: keys, context: context)
+    }
+
+    private static func resourceValues(for url: URL, keys: Set<URLResourceKey>, context: String) -> URLResourceValues? {
+        do {
+            return try url.resourceValues(forKeys: keys)
+        } catch {
+            AppLogger.shared.debug(
+                "System stats resource lookup failed",
+                category: .system,
+                metadata: [
+                    "context": context,
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
+    }
+
+    private static func directoryContents(
+        at url: URL,
+        includingPropertiesForKeys keys: [URLResourceKey]?,
+        context: String
+    ) -> [URL]? {
+        do {
+            return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys)
+        } catch {
+            AppLogger.shared.warning(
+                "System stats directory enumeration failed",
+                category: .system,
+                metadata: [
+                    "context": context,
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
         }
     }
 }

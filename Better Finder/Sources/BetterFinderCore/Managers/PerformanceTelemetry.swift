@@ -105,8 +105,20 @@ public final class PerformanceTelemetry {
 
         if enabled {
             let baseDirectory = Self.metricsDirectory(from: env)
-            try? FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
-            writerURL = baseDirectory.appendingPathComponent("performance-events.jsonl")
+            do {
+                try FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
+                writerURL = baseDirectory.appendingPathComponent("performance-events.jsonl")
+            } catch {
+                AppLogger.shared.error(
+                    "Failed to create performance telemetry directory",
+                    category: .telemetry,
+                    metadata: [
+                        "directory": baseDirectory.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+                writerURL = nil
+            }
         } else {
             writerURL = nil
         }
@@ -259,17 +271,38 @@ public final class PerformanceTelemetry {
 
     private func writeEvent(_ event: Event) {
         guard let writerURL else { return }
-        guard let data = try? encoder.encode(event) else { return }
-        if let handle = try? FileHandle(forWritingTo: writerURL) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            handle.write(Data([0x0A]))
-            try? handle.close()
+        let data: Data
+        do {
+            data = try encoder.encode(event)
+        } catch {
+            AppLogger.shared.error(
+                "Failed to encode telemetry event",
+                category: .telemetry,
+                metadata: ["error": error.localizedDescription]
+            )
             return
         }
 
         var line = data
         line.append(0x0A)
-        try? line.write(to: writerURL, options: Data.WritingOptions.atomic)
+        do {
+            let handle = try FileHandle(forWritingTo: writerURL)
+            defer { handle.closeFile() }
+            handle.seekToEndOfFile()
+            handle.write(line)
+        } catch {
+            do {
+                try line.write(to: writerURL, options: .atomic)
+            } catch {
+                AppLogger.shared.error(
+                    "Failed to persist telemetry event",
+                    category: .telemetry,
+                    metadata: [
+                        "path": writerURL.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+            }
+        }
     }
 }

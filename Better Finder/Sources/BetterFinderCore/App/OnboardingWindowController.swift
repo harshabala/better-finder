@@ -11,7 +11,7 @@ class OnboardingWindowController: NSWindowController {
     private var timer: Timer?
     
     convenience init() {
-        print("[OnboardingWindowController] init started")
+        AppLogger.shared.debug("Initializing onboarding window", category: .ui)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -30,18 +30,29 @@ class OnboardingWindowController: NSWindowController {
         setupUI()
         
         // CRITICAL: Actually show the window!
-        print("[OnboardingWindowController] About to show window")
-        print("[OnboardingWindowController] Window frame: \(window.frame)")
-        print("[OnboardingWindowController] Screen frame: \(NSScreen.main?.frame ?? .zero)")
+        AppLogger.shared.debug(
+            "Preparing onboarding window presentation",
+            category: .ui,
+            metadata: [
+                "window_frame": NSStringFromRect(window.frame),
+                "screen_frame": NSStringFromRect(NSScreen.main?.frame ?? .zero)
+            ]
+        )
         
         // Activate app and show window
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         
-        print("[OnboardingWindowController] Window shown, isVisible: \(window.isVisible)")
-        print("[OnboardingWindowController] Window isKeyWindow: \(window.isKeyWindow)")
-        print("[OnboardingWindowController] Window level: \(window.level.rawValue)")
+        AppLogger.shared.info(
+            "Onboarding window presented",
+            category: .ui,
+            metadata: [
+                "visible": window.isVisible ? "true" : "false",
+                "key_window": window.isKeyWindow ? "true" : "false",
+                "window_level": "\(window.level.rawValue)"
+            ]
+        )
     }
     
     private func setupUI() {

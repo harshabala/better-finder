@@ -135,12 +135,46 @@ final class GoToWindowController: NSWindowController, NSTableViewDataSource, NST
             let url = URL(fileURLWithPath: trimmed)
             let parent = url.deletingLastPathComponent()
             let prefix = url.lastPathComponent.lowercased()
-            let items = (try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+            let items: [URL]
+            do {
+                items = try FileManager.default.contentsOfDirectory(
+                    at: parent,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )
+            } catch {
+                AppLogger.shared.warning(
+                    "Go To suggestions failed for absolute path parent",
+                    category: .ui,
+                    metadata: [
+                        "path": parent.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+                items = []
+            }
             suggestions = items
                 .filter { $0.lastPathComponent.lowercased().hasPrefix(prefix) }
                 .map { Suggestion(title: $0.lastPathComponent, url: $0) }
         } else {
-            let items = (try? FileManager.default.contentsOfDirectory(at: currentDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+            let items: [URL]
+            do {
+                items = try FileManager.default.contentsOfDirectory(
+                    at: currentDirectory,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )
+            } catch {
+                AppLogger.shared.warning(
+                    "Go To suggestions failed for current directory",
+                    category: .ui,
+                    metadata: [
+                        "path": currentDirectory.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+                items = []
+            }
             suggestions = items
                 .filter { $0.lastPathComponent.localizedCaseInsensitiveContains(trimmed) }
                 .map { Suggestion(title: $0.lastPathComponent, url: $0) }

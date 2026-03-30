@@ -29,7 +29,7 @@ final class MetadataHotCache {
             return cached.value
         }
 
-        let values = try? url.resourceValues(forKeys: keys)
+        let values = resourceValues(for: url)
         let size = Int64(values?.fileSize ?? Int(fallbackSize ?? 0))
         let modificationDate = values?.contentModificationDate ?? (fallbackMtime != nil ? Date(timeIntervalSince1970: fallbackMtime!) : Date())
         let isDirectory = values?.isDirectory ?? fallbackIsDirectory ?? false
@@ -57,7 +57,7 @@ final class MetadataHotCache {
             return cached.value
         }
 
-        let values = resourceValues ?? (try? url.resourceValues(forKeys: keys))
+        let values = resourceValues ?? self.resourceValues(for: url)
         let size = Int64(values?.fileSize ?? 0)
         let modificationDate = values?.contentModificationDate ?? Date()
         let isDirectory = values?.isDirectory ?? false
@@ -130,6 +130,22 @@ final class MetadataHotCache {
 
     func invalidateAll() {
         cache.removeAllObjects()
+    }
+
+    private func resourceValues(for url: URL) -> URLResourceValues? {
+        do {
+            return try url.resourceValues(forKeys: keys)
+        } catch {
+            AppLogger.shared.debug(
+                "Metadata hot cache resource lookup failed",
+                category: .metadata,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
 }
 

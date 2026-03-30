@@ -65,11 +65,25 @@ class SecurityManager {
                 }
                 completion(true)
             } else {
-                print("hdiutil failed")
+                AppLogger.shared.error(
+                    "Failed to create encrypted folder image",
+                    category: .security,
+                    metadata: [
+                        "target_path": dmgPath,
+                        "termination_status": "\(process.terminationStatus)"
+                    ]
+                )
                 completion(false)
             }
         } catch {
-            print("Process failed: \(error)")
+            AppLogger.shared.error(
+                "Encrypted folder creation process failed",
+                category: .security,
+                metadata: [
+                    "target_path": dmgPath,
+                    "error": error.localizedDescription
+                ]
+            )
             completion(false)
         }
     }
@@ -110,11 +124,27 @@ class SecurityManager {
             if process.terminationStatus == 0 {
                 // Success - Open Volume?
                 // For now just mount
-                print("Mounted!")
+                AppLogger.shared.notice("Encrypted disk image mounted", category: .security, metadata: ["path": url.path])
                 // Ideally navigate to it
+            } else {
+                AppLogger.shared.error(
+                    "Encrypted disk image mount failed",
+                    category: .security,
+                    metadata: [
+                        "path": url.path,
+                        "termination_status": "\(process.terminationStatus)"
+                    ]
+                )
             }
         } catch {
-            print("Mount failed: \(error)")
+            AppLogger.shared.error(
+                "Encrypted disk image mount process failed",
+                category: .security,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
         }
     }
     
@@ -151,11 +181,15 @@ class SecurityManager {
     
     private func showError(_ message: String) {
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Security Error"
-            alert.informativeText = message
-            alert.alertStyle = .warning
-            alert.runModal()
+            NotificationCenter.default.post(
+                name: .securityManagerError,
+                object: nil,
+                userInfo: ["message": message]
+            )
         }
     }
+}
+
+extension Notification.Name {
+    static let securityManagerError = Notification.Name("securityManagerError")
 }

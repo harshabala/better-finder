@@ -53,16 +53,27 @@ public final class IndexingManager {
             defer {
                 self.isIndexingSubject.send(false)
             }
-            
+
             let unique = Array(Set(urls.map { $0.standardizedFileURL }))
                 .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
                 .sorted { $0.path < $1.path }
-            
-            if NativeIndexer.shared.index(roots: unique, depth: depth, includeHidden: includeHidden) {
+
+            // Skip directories that haven't changed since last index
+            let stalePaths = MetadataIndex.shared.staleDirectories(among: unique.map(\.path))
+            let toIndex = unique.filter { stalePaths.contains(IndexingPaths.normalize($0.path)) }
+
+            if toIndex.isEmpty {
+                AppLogger.shared.debug("All warm directories are up-to-date, skipping re-index", category: .indexing)
+                return
+            }
+
+            AppLogger.shared.info("Warming \(toIndex.count)/\(unique.count) stale directories", category: .indexing)
+
+            if NativeIndexer.shared.index(roots: toIndex, depth: depth, includeHidden: includeHidden) {
                 SharedIndexMap.shared.forceReload()
                 return
             }
-            for url in unique {
+            for url in toIndex {
                 self.indexDirectory(url, depth: depth, includeHidden: includeHidden, excluded: excluded)
             }
         }
@@ -165,13 +176,16 @@ public final class IndexingManager {
     }
 
     public func runGlobalIndexingSync(roots: [URL], includeHidden: Bool = false) {
-        print("IndexingManager: runGlobalIndexingSync called with roots: \(roots.map { $0.path })")
+        AppLogger.shared.info(
+            "Running synchronous global indexing",
+            category: .indexing,
+            metadata: ["root_count": "\(roots.count)"]
+        )
         let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
         let unique = Array(Set(roots.map { $0.standardizedFileURL }))
             .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
             .sorted { $0.path < $1.path }
         
-        print("IndexingManager: unique roots after expansion/exclusion: \(unique.map { $0.path })")
         guard !unique.isEmpty else { 
             PerformanceTelemetry.shared.recordEvent(
                 "indexing.run.skipped",
@@ -182,7 +196,7 @@ public final class IndexingManager {
                     extra: ["reason": "no_roots", "mode": "sync"]
                 )
             )
-            print("IndexingManager: unique roots empty, returning")
+            AppLogger.shared.warning("Synchronous global indexing skipped because there are no eligible roots", category: .indexing)
             return 
         }
 
@@ -208,11 +222,11 @@ public final class IndexingManager {
         }
 
         if NativeIndexer.shared.index(roots: unique, depth: -1, includeHidden: includeHidden) {
-            print("IndexingManager: NativeIndexer success")
+            AppLogger.shared.notice("Native indexer completed synchronous run", category: .indexing)
             SharedIndexMap.shared.forceReload()
             return
         }
-        print("IndexingManager: NativeIndexer failed or disabled, falling back to Swift indexer")
+        AppLogger.shared.warning("Native indexer unavailable; falling back to Swift indexer", category: .indexing)
         completionContext["engine"] = "swift"
         for root in unique {
             indexRecursively(root, includeHidden: includeHidden, excluded: excluded)
@@ -243,11 +257,11 @@ public final class IndexingManager {
         
         guard let mtime = directoryMTime(url) else { return }
         
-        let urls = (try? fileManager.contentsOfDirectory(
+        let urls = contentsOfDirectory(
             at: url,
             includingPropertiesForKeys: resourceKeys,
             options: options
-        )) ?? []
+        )
         
         var entries: [MetadataIndex.IndexedEntry] = []
         entries.reserveCapacity(urls.count)
@@ -256,7 +270,7 @@ public final class IndexingManager {
             if IndexingPaths.isExcluded(fileURL.path, excluded: excluded) {
                 continue
             }
-            let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
+            let values = resourceValues(for: fileURL, keys: Set(resourceKeys))
             let isDir = values?.isDirectory ?? false
             let isHidden = values?.isHidden ?? false
             let size = Int64(values?.fileSize ?? 0)
@@ -308,19 +322,16 @@ public final class IndexingManager {
         while let dir = stack.popLast() {
             progress.processedDirectories += 1
             publishProgress(&progress, status: "Indexing: \(dir.lastPathComponent)")
-            print("IndexingManager: popping \(dir.path) from stack")
             if IndexingPaths.isExcluded(dir.path, excluded: excluded) {
-                print("IndexingManager: \(dir.path) is excluded, skipping")
+                AppLogger.shared.debug("Skipping excluded directory during indexing", category: .indexing, metadata: ["path": dir.path])
                 continue
             }
-            let _ = dir.path
             
-            let urls = (try? fileManager.contentsOfDirectory(
+            let urls = contentsOfDirectory(
                 at: dir,
                 includingPropertiesForKeys: resourceKeys,
                 options: options
-            )) ?? []
-            print("IndexingManager: found \(urls.count) items in \(dir.path)")
+            )
             
             var entries: [MetadataIndex.IndexedEntry] = []
             entries.reserveCapacity(urls.count)
@@ -329,7 +340,7 @@ public final class IndexingManager {
                 if IndexingPaths.isExcluded(fileURL.path, excluded: excluded) {
                     continue
                 }
-                let values = try? fileURL.resourceValues(forKeys: Set(resourceKeys))
+                let values = resourceValues(for: fileURL, keys: Set(resourceKeys))
                 let isDir = values?.isDirectory ?? false
                 let isHidden = values?.isHidden ?? false
                 let size = Int64(values?.fileSize ?? 0)
@@ -374,7 +385,58 @@ public final class IndexingManager {
     }
     
     private func directoryMTime(_ url: URL) -> TimeInterval? {
-        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-        return values?.contentModificationDate?.timeIntervalSince1970
+        do {
+            return try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970
+        } catch {
+            AppLogger.shared.debug(
+                "Failed to read directory modification time during indexing",
+                category: .indexing,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
+    }
+
+    private func contentsOfDirectory(
+        at url: URL,
+        includingPropertiesForKeys keys: [URLResourceKey],
+        options: FileManager.DirectoryEnumerationOptions
+    ) -> [URL] {
+        do {
+            return try fileManager.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: keys,
+                options: options
+            )
+        } catch {
+            AppLogger.shared.warning(
+                "Directory enumeration failed during indexing",
+                category: .indexing,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return []
+        }
+    }
+
+    private func resourceValues(for url: URL, keys: Set<URLResourceKey>) -> URLResourceValues? {
+        do {
+            return try url.resourceValues(forKeys: keys)
+        } catch {
+            AppLogger.shared.debug(
+                "Failed to read URL resource values during indexing",
+                category: .indexing,
+                metadata: [
+                    "path": url.path,
+                    "error": error.localizedDescription
+                ]
+            )
+            return nil
+        }
     }
 }
