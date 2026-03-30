@@ -12,7 +12,7 @@ public class PerformanceTelemetry: ObservableObject {
     
     private var displayLink: CVDisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
-    private let telemetryQueue = DispatchQueue(label: "com.betterfinder.telemetry")
+    private let lock = NSLock()
     private var isRunning = false
     
     private struct ActiveSpan {
@@ -36,6 +36,8 @@ public class PerformanceTelemetry: ObservableObject {
     }
     
     public func start() {
+        lock.lock()
+        defer { lock.unlock() }
         guard !isRunning else { return }
         
         var link: CVDisplayLink?
@@ -46,6 +48,7 @@ public class PerformanceTelemetry: ObservableObject {
         }
         
         self.displayLink = displayLink
+        self.isRunning = true
         
         let callback: CVDisplayLinkOutputCallback = { _, timestamp, _, _, _, userInfo -> CVReturn in
             guard let userInfo = userInfo else { return kCVReturnError }
@@ -57,18 +60,19 @@ public class PerformanceTelemetry: ObservableObject {
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
         CVDisplayLinkSetOutputCallback(displayLink, callback, userInfo)
         CVDisplayLinkStart(displayLink)
-        isRunning = true
         
         DebugLogger.shared.log("PerformanceTelemetry: Started")
     }
     
     public func stop() {
+        lock.lock()
+        defer { lock.unlock() }
         guard isRunning, let displayLink = displayLink else { return }
         
         CVDisplayLinkStop(displayLink)
         self.displayLink = nil
-        isRunning = false
-        lastTimestamp = 0
+        self.isRunning = false
+        self.lastTimestamp = 0
         
         DispatchQueue.main.async { [weak self] in
             self?.currentFPS = 60.0
@@ -81,49 +85,52 @@ public class PerformanceTelemetry: ObservableObject {
     private func tick(timestamp: CVTimeStamp) {
         let currentTime = Double(timestamp.videoTime) / Double(timestamp.videoTimeScale)
         
-        telemetryQueue.async { [weak self] in
-            guard let self = self else { return }
-            
-            if self.lastTimestamp > 0 {
-                let delta = currentTime - self.lastTimestamp
-                if delta > 0 {
-                    let fps = 1.0 / delta
-                    let correctedFPS = min(max(fps, 0), 240)
-                    
-                    DispatchQueue.main.async {
-                        self.currentFPS = correctedFPS
-                        if correctedFPS < 55 {
-                            self.droppedFrames += 1
-                        }
+        lock.lock()
+        let localLastTimestamp = lastTimestamp
+        lock.unlock()
+        
+        if localLastTimestamp > 0 {
+            let delta = currentTime - localLastTimestamp
+            if delta > 0 {
+                let fps = 1.0 / delta
+                let correctedFPS = min(max(fps, 0), 240)
+                
+                DispatchQueue.main.async { [weak self] in
+                    self?.currentFPS = correctedFPS
+                    if correctedFPS < 55 {
+                        self?.droppedFrames += 1
                     }
                 }
             }
-            
-            self.lastTimestamp = currentTime
         }
+        
+        lock.lock()
+        lastTimestamp = currentTime
+        lock.unlock()
     }
     
     public func beginAppLaunch() {
-        telemetryQueue.sync {
-            guard appLaunchSpanID == nil else { return }
-            appLaunchSpanID = startSpanLocked("app.launch", context: [:])
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        guard appLaunchSpanID == nil else { return }
+        appLaunchSpanID = startSpanLocked("app.launch", context: [:])
     }
     
     public func completeAppLaunch(context: [String: String] = [:]) {
-        let spanID = telemetryQueue.sync { () -> UUID? in
-            defer { appLaunchSpanID = nil }
-            return appLaunchSpanID
-        }
+        lock.lock()
+        let spanID = appLaunchSpanID
+        appLaunchSpanID = nil
+        lock.unlock()
+        
         guard let spanID else { return }
         finishSpan(spanID, status: "ok", context: context, completionEventName: "app.launch.window_interactive")
     }
     
     @discardableResult
     public func startSpan(_ name: String, context: [String: String] = [:]) -> UUID {
-        telemetryQueue.sync {
-            startSpanLocked(name, context: context)
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        return startSpanLocked(name, context: context)
     }
     
     public func finishSpan(
@@ -132,9 +139,11 @@ public class PerformanceTelemetry: ObservableObject {
         context: [String: String] = [:],
         completionEventName: String? = nil
     ) {
-        telemetryQueue.async { [weak self] in
-            guard let self = self else { return }
-            guard let span = self.activeSpans.removeValue(forKey: id) else { return }
+        lock.lock()
+        let span = activeSpans.removeValue(forKey: id)
+        lock.unlock()
+        
+        if let span {
             DebugLogger.shared.log("PerformanceTelemetry: span \(span.name) finished with status \(status)")
         }
     }
