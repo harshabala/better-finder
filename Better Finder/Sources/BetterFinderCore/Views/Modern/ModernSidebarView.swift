@@ -120,13 +120,32 @@ class ModernSidebarView: NSView {
     }
     
     private func loadFavorites(into section: SidebarSection) {
-        if let data = UserDefaults.standard.array(forKey: "Favorites") as? [String] {
-            for path in data {
-                let url = URL(fileURLWithPath: path)
-                let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder", opensFlattened: false, searchQuery: nil)
+        guard UserDefaults.standard.object(forKey: "Favorites") == nil else {
+            if let data = UserDefaults.standard.array(forKey: "Favorites") as? [String] {
+                for path in data {
+                    let url = URL(fileURLWithPath: path)
+                    let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder.fill", opensFlattened: false, searchQuery: nil)
+                    section.items.append(item)
+                }
+            }
+            return
+        }
+
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let defaults: [(String, URL)] = [
+            ("Desktop", home.appendingPathComponent("Desktop")),
+            ("Documents", home.appendingPathComponent("Documents")),
+            ("Downloads", home.appendingPathComponent("Downloads"))
+        ]
+        var paths: [String] = []
+        for (name, url) in defaults {
+            if FileManager.default.fileExists(atPath: url.path) {
+                let item = SidebarItem(name: name, url: url, iconName: "folder.fill", opensFlattened: false, searchQuery: nil)
                 section.items.append(item)
+                paths.append(url.path)
             }
         }
+        UserDefaults.standard.set(paths, forKey: "Favorites")
     }
     
     private func loadRecents(into section: SidebarSection) {
