@@ -840,10 +840,7 @@ extension MainWindowController {
     }
 
     private func crossfadeContentTo(_ newController: NSViewController) {
-        guard let contentView = contentItem.viewController?.view else {
-            contentItem.viewController = newController
-            return
-        }
+        let contentView = contentItem.viewController.view
 
         // Snapshot the current content
         guard let snapshot = contentView.bitmapImageRepForCachingDisplay(in: contentView.bounds) else {
@@ -857,7 +854,7 @@ extension MainWindowController {
 
         let overlayView = NSImageView(image: snapshotImage)
         overlayView.frame = contentView.bounds
-        overlayView.autoresizingMask = [.width, .height]
+        overlayView.autoresizingMask = [.width, .height] as NSView.AutoresizingMask
         overlayView.wantsLayer = true
 
         // Swap the view controller underneath
