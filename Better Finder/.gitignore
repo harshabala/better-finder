@@ -1,0 +1,12 @@
+.build/
+*.build/
+*.o
+*.d
+*.dia
+*.dSYM/
+*.product/
+*.lock
+!Package.resolved
+launchd/*.plist
+.DS_Store
+*.swp
