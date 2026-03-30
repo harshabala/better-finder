@@ -3,7 +3,7 @@ import Foundation
 public class OperationTelemetry {
     public static let shared = OperationTelemetry()
     
-    public enum OperationType: String {
+    public enum OperationType: String, Codable {
         case copy = "fileop.copy"
         case move = "fileop.move"
         case rename = "fileop.rename"
@@ -56,10 +56,10 @@ public class OperationTelemetry {
         }
     }
     
-    /// Helper for wrapping file operations with timing
-    public func measure<T>(type: OperationType, sourcePath: String? = nil, destPath: String? = nil, operation: () throws -> T) rethrows -> T {
+    /// Helper for wrapping file operations with timing (non-throwing)
+    public func measure<T>(type: OperationType, sourcePath: String? = nil, destPath: String? = nil, operation: () -> T) -> T {
         let start = Date()
-        let result = try operation()
+        let result = operation()
         let durationMs = Date().timeIntervalSince(start) * 1000
         record(type: type, success: true, durationMs: durationMs, sourcePath: sourcePath, destPath: destPath)
         return result
