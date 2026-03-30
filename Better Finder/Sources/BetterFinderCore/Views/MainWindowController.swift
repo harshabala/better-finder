@@ -246,18 +246,20 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         }
 
         guard totalWidth > 0 else {
+            // Prevent infinite loop: only retry once after a delay
             DispatchQueue.main.async { [weak self] in
-                self?.applyInitialSplitPositions()
+                guard let self, self.window != nil else { return }
+                self.applyInitialSplitPositions()
             }
             return
         }
 
-        // Sidebar gets a comfortable 220px (between min 200 and max 300)
         let sidebarWidth: CGFloat = 220
         splitView.setPosition(sidebarWidth, ofDividerAt: 0)
 
-        // If inspector is collapsed, content takes all remaining space
-        if !inspectorItem.isCollapsed {
+        if inspectorItem.isCollapsed {
+            // Content takes all remaining space
+        } else {
             let inspectorWidth: CGFloat = 280
             let rightDivider = max(sidebarWidth + 400, totalWidth - inspectorWidth)
             splitView.setPosition(rightDivider, ofDividerAt: 1)

@@ -40,6 +40,10 @@ final class ModernFileListView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit {
+        layoutDebounceItem?.cancel()
+    }
+
     private func setupViews() {
         wantsLayer = true
         layer?.backgroundColor = DesignSystem.Colors.background.cgColor
