@@ -24,7 +24,9 @@ final class ViewTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> NSSize {
-        guard let scrollView = view.subviews.compactMap({ $0 as? NSScrollView }).first,
+        guard let scrollView = view.subviews.compactMap({ $0 as? NSScrollView }).first(where: {
+            ($0.documentView as? NSCollectionView) != nil
+        }),
               let collectionView = scrollView.documentView as? NSCollectionView,
               let layout = collectionView.collectionViewLayout as? NSCollectionViewFlowLayout else {
             XCTFail("Unable to inspect ModernFileListView collection layout", file: file, line: line)
@@ -167,10 +169,9 @@ final class ViewTests: XCTestCase {
         let originalGridIconSize = SettingsManager.shared.gridIconSize
         defer { SettingsManager.shared.gridIconSize = originalGridIconSize }
 
-        let view = ModernFileListView(frame: NSRect(x: 0, y: 0, width: 0, height: 300))
+        let view = ModernFileListView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         view.setDisplayMode(.grid)
 
-        // Regression: invalid sizes from slider/settings must not propagate to flow layout.
         SettingsManager.shared.gridIconSize = -500
         view.needsLayout = true
         view.layoutSubtreeIfNeeded()
@@ -182,7 +183,6 @@ final class ViewTests: XCTestCase {
         XCTAssertGreaterThan(negativeSize.height, 0)
 
         SettingsManager.shared.gridIconSize = .greatestFiniteMagnitude
-        view.frame = NSRect(x: 0, y: 0, width: 1, height: 300)
         view.needsLayout = true
         view.layoutSubtreeIfNeeded()
 

@@ -170,11 +170,21 @@ final class ModernFileListView: NSView {
     }
 
     private func updateGridLayout(width: CGFloat) {
-        let itemWidth: CGFloat = 120
-        let itemHeight: CGFloat = 100
-        
-        if collectionLayout.itemSize.width != itemWidth || collectionLayout.itemSize.height != itemHeight {
-            collectionLayout.itemSize = NSSize(width: itemWidth, height: itemHeight)
+        let inset: CGFloat = 16
+        let spacing: CGFloat = 16
+        let minIconSize: CGFloat = 32
+        let maxIconSize: CGFloat = 512
+        let clampedIconSize = max(minIconSize, min(maxIconSize, SettingsManager.shared.gridIconSize))
+        let available = max(0, width - inset * 2)
+        let columns = max(1, Int((available + spacing) / (clampedIconSize + spacing)))
+        let actualWidth = (available - CGFloat(columns - 1) * spacing) / CGFloat(columns)
+        let itemHeight = actualWidth + 28
+
+        if collectionLayout.itemSize.width != actualWidth || collectionLayout.itemSize.height != itemHeight {
+            collectionLayout.minimumLineSpacing = spacing
+            collectionLayout.minimumInteritemSpacing = spacing
+            collectionLayout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+            collectionLayout.itemSize = NSSize(width: actualWidth, height: itemHeight)
             requestLayoutInvalidation()
         }
     }
