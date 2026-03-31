@@ -49,6 +49,11 @@ public final class TrashManager {
         return result?.first
     }
     
+    func trashBatch(_ urls: [URL]) async -> BatchOperationResult {
+        let operations = urls.map { BatchOperationType.trash(url: $0) }
+        return await FileOperationQueue.shared.execute(operations: operations, parallel: true)
+    }
+    
     /// Open Trash folder in Finder
     public func openTrash() {
         let trashURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".Trash")
