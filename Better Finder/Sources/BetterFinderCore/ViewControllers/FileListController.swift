@@ -23,6 +23,7 @@ class FileListController: NSViewController {
     // MARK: - State
     private(set) var currentDirectory: URL
     private var allFiles: [FileMetadata] = []
+    private var cutURLs: Set<URL> = []
     private var loadTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var loadSafetyWorkItem: DispatchWorkItem?
@@ -727,6 +728,89 @@ class FileListController: NSViewController {
 
     func recentDirectories(limit: Int = 6) -> [URL] {
         Array(recentDirectories.prefix(limit))
+    }
+
+    // MARK: - Cut/Paste Support
+    private var selectedFileURLs: Set<URL>? {
+        let urls = fileListView.selectedFiles().map { $0.url }
+        return urls.isEmpty ? nil : Set(urls)
+    }
+
+    private func fileURLRow(_ url: URL) -> Int? {
+        allFiles.firstIndex { $0.url == url }
+    }
+
+    func cutSelection() {
+        guard let selectedURLs = selectedFileURLs, !selectedURLs.isEmpty else { return }
+
+        cutURLs = Set(selectedURLs)
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+
+        pasteboard.writeObjects(Array(selectedURLs) as [NSURL])
+
+        updateCutVisualState()
+    }
+
+    func updateCutVisualState() {
+        for url in cutURLs {
+            if let row = fileURLRow(url) {
+                if let cellView = fileListView.cellView(atRow: row) {
+                    cellView.alphaValue = 0.5
+                }
+            }
+        }
+    }
+
+    func clearCutState() {
+        cutURLs.removeAll()
+        for row in 0..<fileListView.selectedFiles().count {
+            if let cellView = fileListView.cellView(atRow: row) {
+                cellView.alphaValue = 1.0
+            }
+        }
+    }
+
+    func pasteCutFiles() {
+        guard !cutURLs.isEmpty else { return }
+
+        let destinationURL = currentDirectoryURL()
+
+        for sourceURL in cutURLs {
+            let destURL = destinationURL.appendingPathComponent(sourceURL.lastPathComponent)
+
+            do {
+                if FileManager.default.fileExists(atPath: destURL.path) {
+                    let uniqueURL = generateUniqueURL(destURL)
+                    try FileManager.default.moveItem(at: sourceURL, to: uniqueURL)
+                } else {
+                    try FileManager.default.moveItem(at: sourceURL, to: destURL)
+                }
+            } catch {
+                AppLogger.shared.error("Cut/Paste failed: \(error)", category: .fileOperations)
+            }
+        }
+
+        clearCutState()
+        reloadCurrentDirectory()
+    }
+
+    private func generateUniqueURL(_ url: URL) -> URL {
+        let directory = url.deletingLastPathComponent()
+        let baseName = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+
+        var counter = 1
+        var newURL = url
+
+        while FileManager.default.fileExists(atPath: newURL.path) {
+            let newName = ext.isEmpty ? "\(baseName) (\(counter))" : "\(baseName) (\(counter)).\(ext)"
+            newURL = directory.appendingPathComponent(newName)
+            counter += 1
+        }
+
+        return newURL
     }
     
     func setSort(_ option: SortOption) {

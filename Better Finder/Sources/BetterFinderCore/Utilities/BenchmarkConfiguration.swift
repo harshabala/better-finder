@@ -46,4 +46,6 @@ extension Notification.Name {
     static let navigateToURL = Notification.Name("BetterFinder.navigateToURL")
     static let openURLsInBetterFinder = Notification.Name("BetterFinder.openURLsInBetterFinder")
     static let performGlobalSearch = Notification.Name("BetterFinder.performGlobalSearch")
+    static let cutSelection = Notification.Name("BetterFinder.cutSelection")
+    static let pasteCutFiles = Notification.Name("BetterFinder.pasteCutFiles")
 }

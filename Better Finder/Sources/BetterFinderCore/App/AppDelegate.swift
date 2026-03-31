@@ -83,6 +83,20 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         // Present error alerts from data/security layers (decoupled from managers)
         NotificationCenter.default.addObserver(self, selector: #selector(handleMetadataIndexError(_:)), name: .metadataIndexError, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleSecurityError(_:)), name: .securityManagerError, object: nil)
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleCutSelection),
+            name: .cutSelection,
+            object: nil
+        )
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePasteCutFiles),
+            name: .pasteCutFiles,
+            object: nil
+        )
         
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -164,6 +178,26 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         alert.informativeText = message
         alert.alertStyle = .warning
         alert.runModal()
+    }
+
+    @objc func editCut(_ sender: Any?) {
+        NotificationCenter.default.post(name: .cutSelection, object: nil)
+    }
+
+    @objc func editPaste(_ sender: Any?) {
+        NotificationCenter.default.post(name: .pasteCutFiles, object: nil)
+    }
+
+    @objc private func handleCutSelection() {
+        activeFileListController()?.cutSelection()
+    }
+
+    @objc private func handlePasteCutFiles() {
+        activeFileListController()?.pasteCutFiles()
+    }
+
+    private func activeFileListController() -> FileListController? {
+        mainWindowControllers.first?.currentFileListController()
     }
 
     func showMainWindow() {
@@ -278,6 +312,14 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         
         let moveToTrash = createMenuItem(title: "Move to Trash", action: #selector(MainWindowController.moveSelectionToTrash(_:)), hotkeyAction: .moveToTrash)
         editMenu.addItem(moveToTrash)
+
+        editMenu.addItem(.separator())
+
+        let cutItem = NSMenuItem(title: "Cut", action: #selector(editCut(_:)), keyEquivalent: "x")
+        editMenu.addItem(cutItem)
+
+        let pasteItem = NSMenuItem(title: "Paste", action: #selector(editPaste(_:)), keyEquivalent: "v")
+        editMenu.addItem(pasteItem)
         
         // View menu
         let viewMenuItem = NSMenuItem()
