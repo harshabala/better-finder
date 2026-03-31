@@ -1529,6 +1529,8 @@ extension FileListController: NSTextFieldDelegate {
         guard let textField = obj.object as? NSTextField, textField.tag == 999 else { return }
         
         let newName = textField.stringValue
+        let originalName = originalRenameURL?.lastPathComponent ?? ""
+        
         textField.removeFromSuperview()
         
         let row = fileListView.selectedRow
@@ -1538,17 +1540,20 @@ extension FileListController: NSTextFieldDelegate {
         }
         currentInlineRenameTextField = nil
         
+        if newName == originalName || newName.isEmpty {
+            originalRenameURL = nil
+            return
+        }
+        
         guard let originalURL = originalRenameURL else { return }
         
-        if newName != originalURL.lastPathComponent && !newName.isEmpty && isValidFilename(newName) {
-            let newURL = originalURL.deletingLastPathComponent().appendingPathComponent(newName)
-            
-            do {
-                try FileManager.default.moveItem(at: originalURL, to: newURL)
-                loadDirectory(currentDirectory)
-            } catch {
-                AppLogger.shared.error("Rename failed: \(error)", category: .fileOperations)
-            }
+        let newURL = originalURL.deletingLastPathComponent().appendingPathComponent(newName)
+        
+        do {
+            try FileManager.default.moveItem(at: originalURL, to: newURL)
+            loadDirectory(currentDirectory)
+        } catch {
+            AppLogger.shared.error("Rename failed: \(error)", category: .fileOperations)
         }
         
         originalRenameURL = nil
