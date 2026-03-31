@@ -15,6 +15,7 @@ private enum BenchmarkScenario: String {
     case launch
     case directoryLoad = "dir-load"
     case search
+    case globalSearch = "global-search"
 
     var requiredEventName: String {
         switch self {
@@ -24,6 +25,8 @@ private enum BenchmarkScenario: String {
             return "directory.load.complete"
         case .search:
             return "search.local.results_visible"
+        case .globalSearch:
+            return "search.global.results_visible"
         }
     }
 }
