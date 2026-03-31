@@ -19,6 +19,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     private var hasConfiguredFileSystemEvents = false
     private let benchmarkConfiguration = BenchmarkConfiguration.current
     private var benchmarkObservers: [NSObjectProtocol] = []
+    private var thumbnailManager: ThumbnailManager?
+    private var indexingManager: IndexingManager?
+    private var memoryPressureHandler: MemoryPressureHandler?
+    private let startupProfiler = StartupProfiler.shared
     
     private var toggleSidebarItem: NSMenuItem?
     private var toggleInspectorItem: NSMenuItem?
@@ -37,10 +41,15 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     var onboardingWindowController: OnboardingWindowController?
     
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        startupProfiler.markPhaseStart(.appInit)
         AppLogger.shared.info("Application did finish launching", category: .app)
         SettingsManager.shared.applyTheme()
         NSWindow.allowsAutomaticWindowTabbing = false
         setupMenu()
+        memoryPressureHandler = MemoryPressureHandler.shared
+        memoryPressureHandler?.startMonitoring()
+        startupProfiler.markPhaseEnd(.appInit)
+        startupProfiler.markPhaseStart(.windowCreation)
         configureBenchmarkAutomationIfNeeded()
 
         // Render the explorer immediately for fast perceived startup.
@@ -209,6 +218,17 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             // Force one-time UI wiring before first show to avoid blank windows.
             controller.performWindowSetup()
             controller.showWindow(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.startupProfiler.markPhaseEnd(.windowCreation)
+                self?.startupProfiler.markPhaseStart(.indexWarmup)
+                
+                Task {
+                    await IndexWarmupManager.shared.warmup()
+                    self?.startupProfiler.markPhaseEnd(.indexWarmup)
+                    self?.startupProfiler.markPhaseStart(.ready)
+                    self?.startupProfiler.logMetrics()
+                }
+            }
             DispatchQueue.main.async {
                 let window = controller.window
                 let visibility = (window?.isVisible ?? false) ? "visible" : "not_visible"
