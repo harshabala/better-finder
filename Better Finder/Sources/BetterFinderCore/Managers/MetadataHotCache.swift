@@ -4,6 +4,7 @@ final class MetadataHotCache {
     static let shared = MetadataHotCache()
 
     private let cache = NSCache<NSString, FileMetadataBox>()
+    private var cacheKeys = Set<String>()
     private let queue = DispatchQueue(label: "BetterFinder.MetadataHotCache", qos: .utility)
     private let keys: Set<URLResourceKey> = [
         .fileSizeKey,
@@ -48,6 +49,7 @@ final class MetadataHotCache {
         )
 
         cache.setObject(FileMetadataBox(metadata), forKey: key)
+        cacheKeys.insert(url.path)
         return metadata
     }
 
@@ -75,6 +77,7 @@ final class MetadataHotCache {
         )
 
         cache.setObject(FileMetadataBox(metadata), forKey: key)
+        cacheKeys.insert(url.path)
         return metadata
     }
 
@@ -115,6 +118,7 @@ final class MetadataHotCache {
         )
 
         cache.setObject(FileMetadataBox(metadata), forKey: key)
+        cacheKeys.insert(url.path)
         return metadata
     }
 
@@ -126,10 +130,28 @@ final class MetadataHotCache {
 
     func invalidate(path: String) {
         cache.removeObject(forKey: path as NSString)
+        cacheKeys.remove(path)
     }
 
     func invalidateAll() {
         cache.removeAllObjects()
+        cacheKeys.removeAll()
+    }
+
+    func evict(percentage: Int) {
+        let countToRemove = max(1, cacheKeys.count * percentage / 100)
+        var removed = 0
+        for key in cacheKeys {
+            if removed >= countToRemove { break }
+            cache.removeObject(forKey: key as NSString)
+            cacheKeys.remove(key)
+            removed += 1
+        }
+    }
+
+    func clear() {
+        cache.removeAllObjects()
+        cacheKeys.removeAll()
     }
 
     private func resourceValues(for url: URL) -> URLResourceValues? {
