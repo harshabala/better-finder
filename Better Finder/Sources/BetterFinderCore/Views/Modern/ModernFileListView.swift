@@ -31,6 +31,7 @@ final class ModernFileListView: NSView {
     )
     
     private var tagPopover: TagEditorPopover?
+    private var sectionData: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)] = []
 
     // MARK: - Init
     override init(frame: NSRect) {
@@ -201,6 +202,33 @@ final class ModernFileListView: NSView {
         self.baseDirectory = baseDirectory
         tableView.reloadData()
         collectionView.reloadData()
+    }
+
+    func setSectionData(_ data: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)]) {
+        self.sectionData = data
+        tableView.reloadData()
+    }
+
+    private func makeSectionHeaderView(group: FileGroup, count: Int, isCollapsed: Bool) -> NSView {
+        let view = NSTableCellView()
+
+        let imageView = NSImageView()
+        imageView.image = group.icon
+        imageView.frame = NSRect(x: 8, y: 4, width: 16, height: 16)
+        view.addSubview(imageView)
+
+        let label = NSTextField(labelWithString: "\(group.displayName) (\(count))")
+        label.frame = NSRect(x: 28, y: 2, width: 200, height: 20)
+        label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        view.addSubview(label)
+
+        let chevronSymbol = isCollapsed ? "chevron.right" : "chevron.down"
+        let chevronView = NSImageView()
+        chevronView.image = NSImage(systemSymbolName: chevronSymbol, accessibilityDescription: nil)
+        chevronView.frame = NSRect(x: view.bounds.width - 24, y: 4, width: 12, height: 12)
+        view.addSubview(chevronView)
+
+        return view
     }
 
     func setDisplayMode(_ mode: FileListDisplayMode) {
@@ -386,7 +414,12 @@ final class ModernFileListView: NSView {
 
 extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int {
-        return files.count
+        guard !sectionData.isEmpty else { return files.count }
+        var count = sectionData.count
+        for section in sectionData where !section.isCollapsed {
+            count += section.files.count
+        }
+        return count
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
@@ -395,18 +428,44 @@ extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let column = tableColumn, row < files.count else { return nil }
-        let file = files[row]
-        
-        let identifier = NSUserInterfaceItemIdentifier("FileListTableCell")
-        var cell = tableView.makeView(withIdentifier: identifier, owner: self) as? FileListTableCellView
-        if cell == nil {
-            cell = FileListTableCellView()
-            cell?.identifier = identifier
+        guard let column = tableColumn else { return nil }
+
+        guard !sectionData.isEmpty else {
+            guard row < files.count else { return nil }
+            let file = files[row]
+            let identifier = NSUserInterfaceItemIdentifier("FileListTableCell")
+            var cell = tableView.makeView(withIdentifier: identifier, owner: self) as? FileListTableCellView
+            if cell == nil {
+                cell = FileListTableCellView()
+                cell?.identifier = identifier
+            }
+            cell?.configure(file: file, columnId: column.identifier.rawValue)
+            return cell
         }
-        
-        cell?.configure(file: file, columnId: column.identifier.rawValue)
-        return cell
+
+        var currentRow = 0
+        for section in sectionData {
+            if currentRow == row {
+                return makeSectionHeaderView(group: section.group, count: section.files.count, isCollapsed: section.isCollapsed)
+            }
+            currentRow += 1
+            if !section.isCollapsed {
+                for file in section.files {
+                    if currentRow == row {
+                        let identifier = NSUserInterfaceItemIdentifier("FileListTableCell")
+                        var cell = tableView.makeView(withIdentifier: identifier, owner: self) as? FileListTableCellView
+                        if cell == nil {
+                            cell = FileListTableCellView()
+                            cell?.identifier = identifier
+                        }
+                        cell?.configure(file: file, columnId: column.identifier.rawValue)
+                        return cell
+                    }
+                    currentRow += 1
+                }
+            }
+        }
+        return nil
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -415,6 +474,27 @@ extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
             delegate?.fileListDidRequestOpenSelection(self)
         }
         mouseSelectionTriggered = false
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        guard !sectionData.isEmpty else { return true }
+
+        var currentRow = 0
+        for (index, section) in sectionData.enumerated() {
+            if currentRow == row {
+                var updatedSection = section
+                updatedSection.isCollapsed = !updatedSection.isCollapsed
+                sectionData[index] = updatedSection
+                tableView.reloadData()
+                return false
+            }
+            currentRow += 1
+            if !section.isCollapsed {
+                currentRow += section.files.count
+            }
+        }
+
+        return true
     }
     override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
