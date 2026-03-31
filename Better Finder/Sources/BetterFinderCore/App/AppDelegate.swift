@@ -1,5 +1,17 @@
 import AppKit
 
+extension URL {
+    var queryParameters: [String: String] {
+        guard let components = URLComponents(url: self, resolvingAgainstBaseURL: false),
+              let queryItems = components.queryItems else {
+            return [:]
+        }
+        return Dictionary(uniqueKeysWithValues: queryItems.compactMap { item in
+            guard let value = item.value else { return nil }
+            return (item.name, value)
+        })
+    }
+}
 
 public class AppDelegate: NSObject, NSApplicationDelegate {
     var mainWindowControllers: Set<MainWindowController> = []
@@ -81,6 +93,34 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         AppLogger.shared.info("Application launch flow completed", category: .app)
+
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
+        guard let urlString = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+              let url = URL(string: urlString) else {
+            return
+        }
+
+        switch url.host {
+        case "open":
+            if let path = url.queryParameters["path"] {
+                let fileURL = URL(fileURLWithPath: path)
+                NotificationCenter.default.post(name: .navigateToURL, object: fileURL)
+            }
+        case "search":
+            if let query = url.queryParameters["query"] {
+                NotificationCenter.default.post(name: .performGlobalSearch, object: query)
+            }
+        default:
+            break
+        }
     }
     
     @objc func windowWillClose(_ notification: Notification) {

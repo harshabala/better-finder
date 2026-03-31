@@ -43,4 +43,7 @@ extension Notification.Name {
     static let benchmarkSearchResultsVisible = Notification.Name("BenchmarkSearchResultsVisible")
     static let benchmarkGlobalSearchStart = Notification.Name("BenchmarkGlobalSearchStart")
     static let benchmarkGlobalSearchResultsVisible = Notification.Name("BenchmarkGlobalSearchResultsVisible")
+    static let navigateToURL = Notification.Name("BetterFinder.navigateToURL")
+    static let openURLsInBetterFinder = Notification.Name("BetterFinder.openURLsInBetterFinder")
+    static let performGlobalSearch = Notification.Name("BetterFinder.performGlobalSearch")
 }
