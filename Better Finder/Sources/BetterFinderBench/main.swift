@@ -133,7 +133,7 @@ private struct BetterFinderBench {
     private static func handleRun(options: [String: String]) throws {
         guard let rawScenario = options["scenario"],
               let scenario = BenchmarkScenario(rawValue: rawScenario) else {
-            throw BenchError.message("Missing or invalid --scenario (launch|dir-load|search)")
+            throw BenchError.message("Missing or invalid --scenario (launch|dir-load|search|global-search)")
         }
 
         let runs = Int(options["runs"] ?? "") ?? 10
@@ -153,7 +153,7 @@ private struct BetterFinderBench {
             scenario: scenario.rawValue,
             runs: runs,
             datasetPath: dataset?.path,
-            query: scenario == .search ? query : nil,
+            query: scenario == .search || scenario == .globalSearch ? query : nil,
             appBinary: appBinary.path,
             outputDirectory: output.path
         )
@@ -190,7 +190,7 @@ private struct BetterFinderBench {
             if let dataset {
                 environment["BF_INITIAL_DIRECTORY"] = dataset.path
             }
-            if scenario == .search {
+            if scenario == .search || scenario == .globalSearch {
                 environment["BF_BENCHMARK_SEARCH_QUERY"] = query
             }
             process.environment = environment
