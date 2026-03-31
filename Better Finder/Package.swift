@@ -19,6 +19,20 @@ let package = Package(
             name: "BetterFinderCore",
             path: "Sources/BetterFinderCore",
             exclude: [
+                "App/AppIcon.png",
+                "Views/Modern/Metal/Shaders.metal"
+            ],
+            sources: [
+                "Models",
+                "ViewControllers",
+                "Views",
+                "Views/Modern",
+                "Views/Components",
+                "Services",
+                "App",
+                "Utilities",
+                "Design",
+                "Managers"
             ],
             resources: [
                 .process("App/AppIcon.png"),
@@ -30,6 +44,7 @@ let package = Package(
                 .linkedFramework("CoreMedia"),
                 .linkedFramework("CoreServices"),
                 .linkedFramework("QuickLookThumbnailing"),
+                .linkedFramework("NetFS"),
                 .linkedLibrary("sqlite3")
             ]
         ),
