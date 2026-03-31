@@ -371,6 +371,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         let batch = createMenuItem(title: "Batch Rename…", action: #selector(MainWindowController.showBatchRename(_:)), hotkeyAction: .batchRename)
         viewMenu.addItem(batch)
         batchRenameItem = batch
+
+        let groupByMenu = NSMenu()
+        groupByMenu.addItem(withTitle: "None", action: #selector(groupByNone(_:)), keyEquivalent: "")
+        groupByMenu.addItem(withTitle: "Type", action: #selector(groupByType(_:)), keyEquivalent: "")
+        groupByMenu.addItem(withTitle: "Date", action: #selector(groupByDate(_:)), keyEquivalent: "")
+        groupByMenu.addItem(withTitle: "Size", action: #selector(groupBySize(_:)), keyEquivalent: "")
+
+        let groupByItem = NSMenuItem(title: "Group By", action: nil, keyEquivalent: "")
+        groupByItem.submenu = groupByMenu
+        viewMenu.addItem(groupByItem)
         
         // Go menu
         let goMenuItem = NSMenuItem()
@@ -523,5 +533,26 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + benchmarkConfiguration.timeoutSeconds) {
             NSApp.terminate(nil)
         }
+    }
+
+    @objc func groupByNone(_ sender: Any?) {
+        NotificationCenter.default.post(name: .groupByChanged, object: GroupOption.none)
+    }
+
+    @objc func groupByType(_ sender: Any?) {
+        NotificationCenter.default.post(name: .groupByChanged, object: GroupOption.type)
+    }
+
+    @objc func groupByDate(_ sender: Any?) {
+        NotificationCenter.default.post(name: .groupByChanged, object: GroupOption.date)
+    }
+
+    @objc func groupBySize(_ sender: Any?) {
+        NotificationCenter.default.post(name: .groupByChanged, object: GroupOption.size)
+    }
+
+    @objc func groupByChanged(_ sender: NSPopUpButton) {
+        let option = GroupOption.allCases[sender.indexOfSelectedItem]
+        NotificationCenter.default.post(name: .groupByChanged, object: option)
     }
 }
