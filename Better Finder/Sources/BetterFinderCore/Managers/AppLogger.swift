@@ -57,6 +57,7 @@ public final class AppLogger {
         case telemetry
         case ui
         case general
+        case performance
     }
 
     public static let shared = AppLogger()
