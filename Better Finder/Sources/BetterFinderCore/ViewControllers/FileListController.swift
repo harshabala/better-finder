@@ -1079,8 +1079,7 @@ extension FileListController: ModernFileListDelegate {
     
     // MARK: - Drag & Drop Support
     func fileList(_ fileList: FileListViewProtocol, validateDrop info: NSDraggingInfo) -> NSDragOperation {
-        // Only allow moving for now to keep it safe
-        return .move
+        return .copy
     }
     
     func fileList(_ fileList: FileListViewProtocol, acceptDrop info: NSDraggingInfo) -> Bool {
@@ -1091,23 +1090,23 @@ extension FileListController: ModernFileListDelegate {
         var count = 0
         
         for srcURL in items {
-            let destURL = currentDirectory.appendingPathComponent(srcURL.lastPathComponent)
+            var destURL = currentDirectory.appendingPathComponent(srcURL.lastPathComponent)
             
-            // Skip if same location
-            if srcURL.deletingLastPathComponent() == currentDirectory { continue }
+            if fileManager.fileExists(atPath: destURL.path) {
+                destURL = generateUniqueURL(destURL)
+            }
             
             do {
-                try fileManager.moveItem(at: srcURL, to: destURL)
+                try fileManager.copyItem(at: srcURL, to: destURL)
                 count += 1
             } catch {
-                showFileOperationError("Move", source: srcURL, destination: destURL, error: error)
+                AppLogger.shared.error("Drop copy failed: \(error)", category: .fileOperations)
                 success = false
             }
         }
         
         if count > 0 {
-            // Refresh directory to show new files
-            loadDirectory(currentDirectory)
+            reloadCurrentDirectory()
         }
         
         return success
