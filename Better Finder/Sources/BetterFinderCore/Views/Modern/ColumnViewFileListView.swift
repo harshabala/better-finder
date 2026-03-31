@@ -2,7 +2,7 @@ import AppKit
 
 /// Column view (browser-style) file list similar to Finder's column view
 final class ColumnViewFileListView: NSView, FileListViewProtocol {
-    weak var delegate: ModernFileListDelegate?
+    weak var fileListDelegate: ModernFileListDelegate?
     
     private let scrollView = NSScrollView()
     private let browser = NSBrowser()
@@ -91,7 +91,7 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
         let rowCount = columnData[column].count
         guard rowCount > 0 else { return }
         browser.selectRowIndexes(IndexSet(integersIn: 0..<rowCount), inColumn: column)
-        delegate?.fileListDidChangeSelection(self)
+        fileListDelegate?.fileListDidChangeSelection(self)
     }
 
     var selectedRow: Int {
@@ -124,12 +124,12 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
             }
         }
         
-        delegate?.fileListDidChangeSelection(self)
+        fileListDelegate?.fileListDidChangeSelection(self)
     }
     
     @objc private func browserDoubleClicked(_ sender: NSBrowser) {
         guard let file = selectedFile() else { return }
-        delegate?.fileList(self, didDoubleClickFile: file)
+        fileListDelegate?.fileList(self, didDoubleClickFile: file)
     }
     
     private func loadColumn(_ column: Int, for directory: URL) {
@@ -157,15 +157,15 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
     }
     
     func goBack() {
-        delegate?.fileListDidRequestGoBack(self)
+        fileListDelegate?.fileListDidRequestGoBack(self)
     }
     
     func goForward() {
-        delegate?.fileListDidRequestGoForward(self)
+        fileListDelegate?.fileListDidRequestGoForward(self)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        return delegate?.fileList(self, menuFor: selectedFiles())
+        return fileListDelegate?.fileList(self, menuFor: selectedFiles())
     }
 }
 

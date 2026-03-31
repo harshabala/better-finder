@@ -11,7 +11,7 @@ final class ModernFileListView: NSView {
 
     // MARK: - Data
     private var files: [FileMetadata] = []
-    weak var delegate: ModernFileListDelegate?
+    weak var fileListDelegate: ModernFileListDelegate?
     private var contextIndex: Int = -1
     private var mouseSelectionTriggered = false
     private var isFlattened = false
@@ -269,11 +269,11 @@ final class ModernFileListView: NSView {
     }
     
     func goBack() {
-        delegate?.fileListDidRequestGoBack(self)
+        fileListDelegate?.fileListDidRequestGoBack(self)
     }
     
     func goForward() {
-        delegate?.fileListDidRequestGoForward(self)
+        fileListDelegate?.fileListDidRequestGoForward(self)
     }
 
     func selectAll() {
@@ -292,11 +292,11 @@ final class ModernFileListView: NSView {
 
     // MARK: - Dragging Destination
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        return delegate?.fileList(self, validateDrop: sender) ?? []
+        return fileListDelegate?.fileList(self, validateDrop: sender) ?? []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        return delegate?.fileList(self, acceptDrop: sender) ?? false
+        return fileListDelegate?.fileList(self, acceptDrop: sender) ?? false
     }
 
     func appendFiles(_ newFiles: [FileMetadata]) {
@@ -383,22 +383,22 @@ final class ModernFileListView: NSView {
     // MARK: - Input Handling
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         if event.keyCode == 36 || event.keyCode == 76 { // Return / Enter
-            delegate?.fileListDidRequestOpenSelection(self)
+            fileListDelegate?.fileListDidRequestOpenSelection(self)
             return true
         }
         if event.keyCode == 51 { // Delete/Backspace
-            delegate?.fileListDidRequestGoUp(self)
+            fileListDelegate?.fileListDidRequestGoUp(self)
             return true
         }
         if event.keyCode == 49 { // Space
             if let file = selectedFile() {
-                delegate?.fileList(self, didTriggerPreview: file)
+                fileListDelegate?.fileList(self, didTriggerPreview: file)
                 return true
             }
         }
         if event.keyCode == 34 && event.modifierFlags.contains(.command) { // ⌘I
             if let file = selectedFile() {
-                delegate?.fileList(self, didRequestGetInfo: file)
+                fileListDelegate?.fileList(self, didRequestGetInfo: file)
                 return true
             }
         }
@@ -469,9 +469,9 @@ extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        delegate?.fileListDidChangeSelection(self)
+        fileListDelegate?.fileListDidChangeSelection(self)
         if mouseSelectionTriggered && SettingsManager.shared.openOnSingleClick {
-            delegate?.fileListDidRequestOpenSelection(self)
+            fileListDelegate?.fileListDidRequestOpenSelection(self)
         }
         mouseSelectionTriggered = false
     }
@@ -515,36 +515,36 @@ extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
             }
         }
 
-        return delegate?.fileList(self, menuFor: selectedFiles())
+        return fileListDelegate?.fileList(self, menuFor: selectedFiles())
     }
 
     @objc private func contextOpen() {
-        delegate?.fileListDidRequestOpenSelection(self)
+        fileListDelegate?.fileListDidRequestOpenSelection(self)
     }
 
     @objc private func contextReveal() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
-        delegate?.fileList(self, revealFile: files[contextIndex])
+        fileListDelegate?.fileList(self, revealFile: files[contextIndex])
     }
 
     @objc private func contextCopyPath() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
-        delegate?.fileList(self, copyPathFor: files[contextIndex])
+        fileListDelegate?.fileList(self, copyPathFor: files[contextIndex])
     }
 
     @objc private func contextSearch() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
-        delegate?.fileList(self, searchInFolder: files[contextIndex])
+        fileListDelegate?.fileList(self, searchInFolder: files[contextIndex])
     }
 
     @objc private func contextPin() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
-        delegate?.fileList(self, pinFavorite: files[contextIndex])
+        fileListDelegate?.fileList(self, pinFavorite: files[contextIndex])
     }
 
     @objc private func contextPinFlattened() {
         guard contextIndex >= 0 && contextIndex < files.count else { return }
-        delegate?.fileList(self, pinFlattenedRoot: files[contextIndex])
+        fileListDelegate?.fileList(self, pinFlattenedRoot: files[contextIndex])
     }
     
     @objc private func contextEditTags() {
@@ -600,19 +600,19 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
             baseDirectory: baseDirectory,
             onReveal: { [weak self] in
                 guard let self else { return }
-                self.delegate?.fileList(self, revealFile: file)
+                self.fileListDelegate?.fileList(self, revealFile: file)
             },
             onCopy: { [weak self] in
                 guard let self else { return }
-                self.delegate?.fileList(self, copyPathFor: file)
+                self.fileListDelegate?.fileList(self, copyPathFor: file)
             },
             onOpenInRightPane: { [weak self] in
                 guard let self else { return }
-                self.delegate?.fileList(self, openInSecondaryPane: file)
+                self.fileListDelegate?.fileList(self, openInSecondaryPane: file)
             },
             onDoubleClick: { [weak self] in
                 guard let self else { return }
-                self.delegate?.fileList(self, didDoubleClickFile: file)
+                self.fileListDelegate?.fileList(self, didDoubleClickFile: file)
             }
         )
         (fileItem.view as? FileListItemView)?.setDisplayMode(displayMode)
@@ -621,9 +621,9 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
-        delegate?.fileListDidChangeSelection(self)
+        fileListDelegate?.fileListDidChangeSelection(self)
         if mouseSelectionTriggered && SettingsManager.shared.openOnSingleClick {
-            delegate?.fileListDidRequestOpenSelection(self)
+            fileListDelegate?.fileListDidRequestOpenSelection(self)
         }
         mouseSelectionTriggered = false
     }
@@ -662,7 +662,7 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
                         validateDrop draggingInfo: NSDraggingInfo,
                         proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                         dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-        let allowed = delegate?.fileList(self, validateDrop: draggingInfo) ?? []
+        let allowed = fileListDelegate?.fileList(self, validateDrop: draggingInfo) ?? []
         if allowed.isEmpty { return [] }
         proposedDropOperation.pointee = .on
         return allowed
@@ -672,7 +672,7 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
                         acceptDrop draggingInfo: NSDraggingInfo,
                         indexPath: IndexPath,
                         dropOperation: NSCollectionView.DropOperation) -> Bool {
-        delegate?.fileList(self, acceptDrop: draggingInfo) ?? false
+        fileListDelegate?.fileList(self, acceptDrop: draggingInfo) ?? false
     }
 }
 

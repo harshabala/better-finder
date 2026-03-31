@@ -2,7 +2,7 @@ import AppKit
 import MetalKit
 
 final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
-    weak var delegate: ModernFileListDelegate?
+    weak var fileListDelegate: ModernFileListDelegate?
 
     private let headerView = FileListHeaderView()
     private let mtkView: MetalListMTKView
@@ -187,26 +187,26 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     }
 
     func goBack() {
-        delegate?.fileListDidRequestGoBack(self)
+        fileListDelegate?.fileListDidRequestGoBack(self)
     }
 
     func goForward() {
-        delegate?.fileListDidRequestGoForward(self)
+        fileListDelegate?.fileListDidRequestGoForward(self)
     }
 
     func selectAll() {
         interaction.selectAll()
         renderer.selectedIndices = interaction.selectedIndices
-        delegate?.fileListDidChangeSelection(self)
+        fileListDelegate?.fileListDidChangeSelection(self)
     }
 
     // MARK: - Dragging Destination
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        return delegate?.fileList(self, validateDrop: sender) ?? []
+        return fileListDelegate?.fileList(self, validateDrop: sender) ?? []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        return delegate?.fileList(self, acceptDrop: sender) ?? false
+        return fileListDelegate?.fileList(self, acceptDrop: sender) ?? false
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -231,11 +231,11 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
         if result.selectionChanged {
             renderer.selectedIndices = interaction.selectedIndices
             renderer.selectionTriggered = true
-            delegate?.fileListDidChangeSelection(self)
+            fileListDelegate?.fileListDidChangeSelection(self)
         }
         if let doubleIndex = result.doubleClickIndex, doubleIndex >= 0, doubleIndex < files.count {
             renderer.triggerPulse(for: doubleIndex)
-            delegate?.fileList(self, didDoubleClickFile: files[doubleIndex])
+            fileListDelegate?.fileList(self, didDoubleClickFile: files[doubleIndex])
         }
         renderer.marqueeRect = result.marqueeRect
     }
@@ -264,7 +264,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
         )
         if result.selectionChanged {
             renderer.selectedIndices = interaction.selectedIndices
-            delegate?.fileListDidChangeSelection(self)
+            fileListDelegate?.fileListDidChangeSelection(self)
         }
         
         // Start dragging session if needed
@@ -281,7 +281,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
         let result = interaction.handleMouseUp()
         if result.shouldOpenSelection {
             triggerPulseForSelection()
-            delegate?.fileListDidRequestOpenSelection(self)
+            fileListDelegate?.fileListDidRequestOpenSelection(self)
         }
         renderer.marqueeRect = nil
     }
@@ -355,7 +355,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         if event.keyCode == 36 || event.keyCode == 76 { // Return / Enter
             triggerPulseForSelection()
-            delegate?.fileListDidRequestOpenSelection(self)
+            fileListDelegate?.fileListDidRequestOpenSelection(self)
             return true
         }
         // ⌘⌫ — Move to Trash
@@ -364,19 +364,19 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
             return true
         }
         if event.keyCode == 51 { // Delete/Backspace
-            delegate?.fileListDidRequestGoUp(self)
+            fileListDelegate?.fileListDidRequestGoUp(self)
             return true
         }
         if event.keyCode == 49 { // Space
             // Quick Look
             if let file = selectedFile() {
-                delegate?.fileList(self, didTriggerPreview: file)
+                fileListDelegate?.fileList(self, didTriggerPreview: file)
                 return true
             }
         }
         if event.keyCode == 34 && event.modifierFlags.contains(.command) { // ⌘I
             if let file = selectedFile() {
-                delegate?.fileList(self, didRequestGetInfo: file)
+                fileListDelegate?.fileList(self, didRequestGetInfo: file)
                 return true
             }
         }
@@ -384,32 +384,32 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     }
 
     @objc private func contextOpen() {
-        delegate?.fileListDidRequestOpenSelection(self)
+        fileListDelegate?.fileListDidRequestOpenSelection(self)
     }
 
     @objc private func contextReveal() {
         guard let file = selectedFile() else { return }
-        delegate?.fileList(self, revealFile: file)
+        fileListDelegate?.fileList(self, revealFile: file)
     }
 
     @objc private func contextCopyPath() {
         guard let file = selectedFile() else { return }
-        delegate?.fileList(self, copyPathFor: file)
+        fileListDelegate?.fileList(self, copyPathFor: file)
     }
 
     @objc private func contextSearch() {
         guard let file = selectedFile() else { return }
-        delegate?.fileList(self, searchInFolder: file)
+        fileListDelegate?.fileList(self, searchInFolder: file)
     }
 
     @objc private func contextPin() {
         guard let file = selectedFile() else { return }
-        delegate?.fileList(self, pinFavorite: file)
+        fileListDelegate?.fileList(self, pinFavorite: file)
     }
 
     @objc private func contextPinFlattened() {
         guard let file = selectedFile() else { return }
-        delegate?.fileList(self, pinFlattenedRoot: file)
+        fileListDelegate?.fileList(self, pinFlattenedRoot: file)
     }
 
     @objc private func contextMoveToTrash() {
@@ -429,7 +429,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
                     setFiles(remaining)
                     interaction.reset()
                     renderer.selectedIndices = []
-                    delegate?.fileListDidChangeSelection(self)
+                    fileListDelegate?.fileListDidChangeSelection(self)
                 }
             }
         }

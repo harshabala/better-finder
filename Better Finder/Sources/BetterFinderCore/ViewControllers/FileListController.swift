@@ -692,7 +692,7 @@ class FileListController: NSViewController {
     
     private func addCurrentListView() {
         fileListView.translatesAutoresizingMaskIntoConstraints = false
-        fileListView.delegate = self
+        fileListView.fileListDelegate = self
         listContainerView.addSubview(fileListView)
         fileListView.setDisplayMode(displayModeInternal)
         

@@ -1,7 +1,7 @@
 import AppKit
 
 protocol FileListViewProtocol: AnyObject {
-    var delegate: ModernFileListDelegate? { get set }
+    var fileListDelegate: ModernFileListDelegate? { get set }
     func setFiles(_ files: [FileMetadata])
     func appendFiles(_ newFiles: [FileMetadata])
     func resetFiles()
