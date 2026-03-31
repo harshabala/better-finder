@@ -104,22 +104,29 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
         guard let urlString = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
-              let url = URL(string: urlString) else {
+              let url = URL(string: urlString),
+              url.scheme == "betterfinder" else {
             return
         }
-
-        switch url.host {
-        case "open":
-            if let path = url.queryParameters["path"] {
-                let fileURL = URL(fileURLWithPath: path)
-                NotificationCenter.default.post(name: .navigateToURL, object: fileURL)
+        
+        DispatchQueue.main.async {
+            switch url.host {
+            case "open":
+                if let path = url.queryParameters["path"] {
+                    let fileURL = URL(fileURLWithPath: path)
+                    guard FileManager.default.isReadableFile(atPath: path) else {
+                        AppLogger.shared.warning("URL handler: path not readable: \(path)", category: .app)
+                        return
+                    }
+                    NotificationCenter.default.post(name: .navigateToURL, object: fileURL)
+                }
+            case "search":
+                if let query = url.queryParameters["query"] {
+                    NotificationCenter.default.post(name: .performGlobalSearch, object: query)
+                }
+            default:
+                break
             }
-        case "search":
-            if let query = url.queryParameters["query"] {
-                NotificationCenter.default.post(name: .performGlobalSearch, object: query)
-            }
-        default:
-            break
         }
     }
     
