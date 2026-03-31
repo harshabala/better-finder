@@ -76,6 +76,29 @@ if [[ "$KPI_CHECK" -eq 1 ]]; then
     --output "$ARTIFACT_DIR/summary.json" \
     --report "$ARTIFACT_DIR/regression-report.md"
   echo "KPI artifacts: $ARTIFACT_DIR"
+
+  if [ -d "/tmp/betterfinder-dataset-medium" ]; then
+    echo "Running global search benchmark..."
+    rm -rf /tmp/betterfinder-search-results
+    swift run BetterFinderBench run \
+        --scenario global-search \
+        --query "report" \
+        --dataset /tmp/betterfinder-dataset-medium \
+        --runs 10 \
+        --output /tmp/betterfinder-search-results 2>&1
+    BENCH_RESULT=$?
+
+    if [ $BENCH_RESULT -ne 0 ]; then
+      echo "Global search benchmark failed (exit code: $BENCH_RESULT)"
+      exit 1
+    fi
+
+    if ! grep -q "search.global.results_visible" /tmp/betterfinder-search-results/raw-events.jsonl 2>/dev/null; then
+      echo "Global search benchmark did not emit required events"
+      exit 1
+    fi
+    echo "Global search benchmark passed"
+  fi
 else
   echo "[5/5] Skipped KPI benchmark suite (pass --kpi-check to enable)"
 fi
