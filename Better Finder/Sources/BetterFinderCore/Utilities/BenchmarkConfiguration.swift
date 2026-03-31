@@ -41,4 +41,6 @@ extension Notification.Name {
     static let benchmarkDirectoryLoadFirstPaint = Notification.Name("BenchmarkDirectoryLoadFirstPaint")
     static let benchmarkDirectoryLoadComplete = Notification.Name("BenchmarkDirectoryLoadComplete")
     static let benchmarkSearchResultsVisible = Notification.Name("BenchmarkSearchResultsVisible")
+    static let benchmarkGlobalSearchStart = Notification.Name("BenchmarkGlobalSearchStart")
+    static let benchmarkGlobalSearchResultsVisible = Notification.Name("BenchmarkGlobalSearchResultsVisible")
 }
