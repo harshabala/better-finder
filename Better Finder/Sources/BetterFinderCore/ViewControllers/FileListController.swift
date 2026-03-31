@@ -833,6 +833,49 @@ class FileListController: NSViewController {
 
         return newURL
     }
+
+    // MARK: - Batch Selection Operations
+    func trashSelectedFiles() {
+        guard let urls = selectedFileURLs, !urls.isEmpty else { return }
+        Task {
+            let result = await TrashManager.shared.trashBatch(Array(urls))
+            if result.successCount > 0 {
+                reloadCurrentDirectory()
+            }
+        }
+    }
+
+    func moveSelectedFiles(to destination: URL) {
+        guard let urls = selectedFileURLs, !urls.isEmpty else { return }
+
+        let operations = Array(urls).map { url -> BatchOperationType in
+            let dest = destination.appendingPathComponent(url.lastPathComponent)
+            return .move(source: url, destination: dest)
+        }
+
+        Task {
+            let result = await FileOperationQueue.shared.execute(operations: operations, parallel: true)
+            if result.successCount > 0 {
+                reloadCurrentDirectory()
+            }
+        }
+    }
+
+    func copySelectedFiles(to destination: URL) {
+        guard let urls = selectedFileURLs, !urls.isEmpty else { return }
+
+        let operations = urls.map { url -> BatchOperationType in
+            let dest = destination.appendingPathComponent(url.lastPathComponent)
+            return .copy(source: url, destination: dest)
+        }
+
+        Task {
+            let result = await FileOperationQueue.shared.execute(operations: operations, parallel: true)
+            if result.successCount > 0 {
+                reloadCurrentDirectory()
+            }
+        }
+    }
     
     func setSort(_ option: SortOption) {
         sortOption = option
