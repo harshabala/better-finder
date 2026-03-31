@@ -47,6 +47,8 @@ class FileListController: NSViewController {
     private var activeDirectoryLoadStartTime: TimeInterval = 0
     private var didRecordDirectoryFirstPaint = false
     private var activeSearchSpanID: UUID?
+    private var originalRenameURL: URL?
+    private var currentInlineRenameTextField: NSTextField?
     
     // MARK: - Navigation History
     private var backStack: [URL] = []
@@ -1094,7 +1096,26 @@ extension FileListController: ModernFileListDelegate {
     }
     
     @objc private func contextRename() {
-        // Implement inline rename logic or popover
+        guard let selectedURL = selectedFile?.url else { return }
+        
+        let row = fileListView.selectedRow
+        guard row >= 0 else { return }
+        
+        guard let cellView = fileListView.cellView(atRow: row),
+              let textField = cellView.textField else { return }
+        
+        let renameField = NSTextField(frame: textField.frame)
+        renameField.stringValue = selectedURL.lastPathComponent
+        renameField.delegate = self
+        renameField.tag = 999
+        
+        originalRenameURL = selectedURL
+        
+        textField.isHidden = true
+        cellView.addSubview(renameField)
+        renameField.selectText(renameField)
+        
+        currentInlineRenameTextField = renameField
     }
     
     @objc private func contextDuplicate() {
@@ -1500,5 +1521,43 @@ extension FileListController: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         // No-op
+    }
+}
+
+extension FileListController: NSTextFieldDelegate {
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let textField = obj.object as? NSTextField, textField.tag == 999 else { return }
+        
+        let newName = textField.stringValue
+        textField.removeFromSuperview()
+        
+        let row = fileListView.selectedRow
+        if row >= 0,
+           let cellView = fileListView.cellView(atRow: row) {
+            cellView.textField?.isHidden = false
+        }
+        currentInlineRenameTextField = nil
+        
+        guard let originalURL = originalRenameURL else { return }
+        
+        if newName != originalURL.lastPathComponent && !newName.isEmpty && isValidFilename(newName) {
+            let newURL = originalURL.deletingLastPathComponent().appendingPathComponent(newName)
+            
+            do {
+                try FileManager.default.moveItem(at: originalURL, to: newURL)
+                loadDirectory(currentDirectory)
+            } catch {
+                AppLogger.shared.error("Rename failed: \(error)", category: .fileOperations)
+            }
+        }
+        
+        originalRenameURL = nil
+    }
+    
+    private func isValidFilename(_ name: String) -> Bool {
+        !name.isEmpty &&
+        name.range(of: "[\\\\/:*?\"<>|]", options: .regularExpression) == nil &&
+        name.count <= 255 &&
+        name != "."
     }
 }

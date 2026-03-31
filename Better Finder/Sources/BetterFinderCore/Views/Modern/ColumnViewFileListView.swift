@@ -93,6 +93,15 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
         browser.selectRowIndexes(IndexSet(integersIn: 0..<rowCount), inColumn: column)
         delegate?.fileListDidChangeSelection(self)
     }
+
+    var selectedRow: Int {
+        guard let indexPath = browser.selectionIndexPath else { return -1 }
+        return indexPath.item
+    }
+
+    func cellView(atRow row: Int) -> NSTableCellView? {
+        nil
+    }
     
     // MARK: - Actions
     @objc private func browserClicked(_ sender: NSBrowser) {

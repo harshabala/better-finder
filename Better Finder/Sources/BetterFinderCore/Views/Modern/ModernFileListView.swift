@@ -492,7 +492,15 @@ extension ModernFileListView: NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-extension ModernFileListView: FileListViewProtocol {}
+extension ModernFileListView: FileListViewProtocol {
+    var selectedRow: Int {
+        self.tableView.selectedRow
+    }
+    
+    func cellView(atRow row: Int) -> NSTableCellView? {
+        self.tableView.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSTableCellView
+    }
+}
 
 // MARK: - CollectionView DataSource & Delegate
 extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {

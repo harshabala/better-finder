@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 protocol FileListViewProtocol: AnyObject {
     var delegate: ModernFileListDelegate? { get set }
@@ -11,4 +11,6 @@ protocol FileListViewProtocol: AnyObject {
     func goForward()
     func selectedFiles() -> [FileMetadata]
     func selectAll()
+    var selectedRow: Int { get }
+    func cellView(atRow row: Int) -> NSTableCellView?
 }

@@ -423,7 +423,6 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
         Task {
             let urls = selected.map { $0.url }
             if await TrashManager.shared.moveToTrash(urls) != nil {
-                // Remove trashed files from the list
                 await MainActor.run {
                     let trashedPaths = Set(urls.map { $0.path })
                     let remaining = files.filter { !trashedPaths.contains($0.url.path) }
@@ -434,6 +433,14 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
                 }
             }
         }
+    }
+
+    var selectedRow: Int {
+        interaction.selectedIndices.first ?? -1
+    }
+
+    func cellView(atRow row: Int) -> NSTableCellView? {
+        nil
     }
 }
 
