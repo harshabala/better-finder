@@ -8,6 +8,10 @@ class ModernSidebarView: NSView {
     private var sidebarItems: [SidebarSection] = []
     weak var delegate: ModernSidebarDelegate?
     
+    private var bonjourBrowser: BonjourBrowser?
+    private var discoveredServices: [NetService] = []
+    private var networkNode: SidebarItem?
+    
     private enum SidebarItemType {
         case section(String)
         case item(SidebarItem)
@@ -27,6 +31,9 @@ class ModernSidebarView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setupViews()
+        bonjourBrowser = BonjourBrowser()
+        bonjourBrowser?.delegate = self
+        bonjourBrowser?.startBrowsing()
         loadSections()
     }
     
@@ -104,6 +111,18 @@ class ModernSidebarView: NSView {
             placesSection.items.append(item)
         }
         sidebarItems.append(placesSection)
+        
+        let networkSection = SidebarSection(title: "Network")
+        networkNode = SidebarItem(
+            name: "Network",
+            url: URL(fileURLWithPath: "/Network"),
+            iconName: "network",
+            opensFlattened: false,
+            searchQuery: nil,
+            isNetwork: true
+        )
+        networkSection.items.append(networkNode!)
+        sidebarItems.append(networkSection)
         
         loadFavorites(into: favorites)
         loadRecents(into: recents)
@@ -381,6 +400,7 @@ struct SidebarItem {
     let opensFlattened: Bool
     let searchQuery: String?
     var isTrash: Bool = false
+    var isNetwork: Bool = false
 }
 
 // MARK: - Delegates
@@ -393,4 +413,22 @@ protocol ModernSidebarDelegate: AnyObject {
 extension ModernSidebarDelegate {
     func sidebarDidToggleFlattened(_ sidebar: ModernSidebarView, enabled: Bool) {}
     func sidebarDidSelectMyComputer(_ sidebar: ModernSidebarView) {}
+}
+
+extension ModernSidebarView: BonjourBrowserDelegate {
+    func bonjourBrowser(_ browser: BonjourBrowser, didDiscover service: NetService) {
+        discoveredServices.append(service)
+        outlineView.reloadItem(networkNode, reloadChildren: true)
+    }
+    
+    func bonjourBrowser(_ browser: BonjourBrowser, didRemove service: NetService) {
+        if let index = discoveredServices.firstIndex(of: service) {
+            discoveredServices.remove(at: index)
+        }
+        outlineView.reloadItem(networkNode, reloadChildren: true)
+    }
+    
+    func bonjourBrowser(_ browser: BonjourBrowser, didFail error: Error) {
+        AppLogger.shared.error("Bonjour browser error: \(error)", category: .general)
+    }
 }
