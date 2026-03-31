@@ -48,4 +48,7 @@ extension Notification.Name {
     static let performGlobalSearch = Notification.Name("BetterFinder.performGlobalSearch")
     static let cutSelection = Notification.Name("BetterFinder.cutSelection")
     static let pasteCutFiles = Notification.Name("BetterFinder.pasteCutFiles")
+    static let groupByChanged = Notification.Name("BetterFinder.groupByChanged")
+    static let toggleTreeView = Notification.Name("BetterFinder.toggleTreeView")
+    static let toggleNetworkBrowser = Notification.Name("BetterFinder.toggleNetworkBrowser")
 }
