@@ -748,6 +748,7 @@ class FileListController: NSViewController {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 
+        pasteboard.setString("cut", forType: .string)
         pasteboard.writeObjects(Array(selectedURLs) as [NSURL])
 
         updateCutVisualState()
@@ -765,7 +766,7 @@ class FileListController: NSViewController {
 
     func clearCutState() {
         cutURLs.removeAll()
-        for row in 0..<fileListView.selectedFiles().count {
+        for row in 0..<allFiles.count {
             if let cellView = fileListView.cellView(atRow: row) {
                 cellView.alphaValue = 1.0
             }
