@@ -15,6 +15,10 @@ final class ThumbnailManager {
         cache.countLimit = 400
     }
     
+    func clearMemoryCache() {
+        cache.removeAllObjects()
+    }
+    
     func supportsThumbnail(for url: URL) -> Bool {
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image) ||
