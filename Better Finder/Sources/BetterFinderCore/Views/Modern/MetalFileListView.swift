@@ -73,7 +73,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
         scrollController.rowHeightProvider = { [weak self] in
             guard let self else { return DesignSystem.Layout.rowHeight }
             switch self.displayMode {
-            case .list, .columns:
+            case .list, .columns, .tree:
                 return DesignSystem.Layout.rowHeight
             case .grid:
                 return DesignSystem.Layout.gridItemSize.height + DesignSystem.Spacing.md
@@ -109,7 +109,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     private func updateContentSize() {
         let height: CGFloat
         switch displayMode {
-        case .list, .columns:
+        case .list, .columns, .tree:
             height = CGFloat(files.count) * DesignSystem.Layout.rowHeight
             interaction.updateGridLayout(nil)
         case .grid:

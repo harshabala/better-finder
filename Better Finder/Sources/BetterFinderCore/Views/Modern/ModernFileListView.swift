@@ -557,7 +557,7 @@ extension ModernFileListView: NSCollectionViewDataSource, NSCollectionViewDelega
             let width = sanitizedDimension(itemSize.width, fallback: 120, upperBound: 1_024)
             let height = sanitizedDimension(itemSize.height, fallback: 148, upperBound: 2_048)
             return NSSize(width: width, height: height)
-        case .list, .columns:
+        case .list, .columns, .tree:
             let itemSize = collectionLayout.itemSize
             let width = sanitizedDimension(
                 itemSize.width,

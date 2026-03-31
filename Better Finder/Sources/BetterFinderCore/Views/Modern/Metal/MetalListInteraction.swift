@@ -218,7 +218,7 @@ final class MetalListInteraction {
 
     private func indexAt(point: CGPoint, scrollOffset: CGFloat, rowHeight: CGFloat, clamp: Bool = false) -> Int {
         switch displayMode {
-        case .list, .columns:
+        case .list, .columns, .tree:
             let y = point.y + scrollOffset
             guard rowHeight > 0 else { return -1 }
             let raw = Int(floor(y / rowHeight))

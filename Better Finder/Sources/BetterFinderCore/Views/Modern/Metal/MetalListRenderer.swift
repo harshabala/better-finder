@@ -223,6 +223,8 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
             displayModeName = "grid"
         case .columns:
             displayModeName = "columns"
+        case .tree:
+            displayModeName = "tree"
         }
 
         PerformanceTelemetry.shared.recordEvent(

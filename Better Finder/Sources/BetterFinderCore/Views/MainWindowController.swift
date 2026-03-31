@@ -377,6 +377,10 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         commandPaletteController?.show(relativeTo: window)
     }
 
+    func currentFileListController() -> FileListController? {
+        paneContainer.activeFileListController()
+    }
+
     private func buildCommandPaletteSearch(query: String, completion: @escaping ([CommandPaletteWindowController.Command]) -> Void) {
         guard let controller = paneContainer.activeFileListController() else {
             completion([])
@@ -525,6 +529,7 @@ extension MainWindowController: NSToolbarDelegate {
         case .list: segmented.selectedSegment = 1
         case .grid: segmented.selectedSegment = 0
         case .columns: segmented.selectedSegment = 2
+        case .tree: segmented.selectedSegment = 1
         }
         
         self.viewModeControl = segmented
@@ -626,7 +631,7 @@ extension MainWindowController: NSToolbarDelegate {
     @objc func iconSizeSliderChanged(_ sender: NSSlider) {
         SettingsManager.shared.gridIconSize = CGFloat(sender.doubleValue)
         guard let controller = paneContainer.activeFileListController(),
-              controller.currentDisplayMode() == .grid else { return }
+              controller.currentDisplayMode == .grid else { return }
         // Throttle layout refreshes to avoid churn during continuous dragging
         iconSizeThrottleWorkItem?.cancel()
         let work = DispatchWorkItem { [weak controller] in
@@ -679,11 +684,12 @@ extension MainWindowController: NSToolbarDelegate {
             case .grid: viewModeControl?.selectedSegment = 0
             case .list: viewModeControl?.selectedSegment = 1
             case .columns: viewModeControl?.selectedSegment = 2
+            case .tree: viewModeControl?.selectedSegment = 1
             }
         }
         
         // Save preference
-        UserDefaults.standard.set(mode == .grid ? "grid" : (mode == .columns ? "columns" : "list"), forKey: "FileListDisplayMode")
+        UserDefaults.standard.set(mode == .grid ? "grid" : (mode == .columns ? "columns" : (mode == .tree ? "tree" : "list")), forKey: "FileListDisplayMode")
     }
     
     private func loadDisplayModePreference() {

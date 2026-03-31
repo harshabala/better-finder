@@ -24,6 +24,8 @@ class FileListController: NSViewController {
     private(set) var currentDirectory: URL
     private var allFiles: [FileMetadata] = []
     private var cutURLs: Set<URL> = []
+    private var groupOption: GroupOption = .none
+    private var collapsedGroups: Set<String> = []
     private var loadTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var loadSafetyWorkItem: DispatchWorkItem?
@@ -42,7 +44,11 @@ class FileListController: NSViewController {
     private var flattenedMode: Bool = false
     private var filterBarHeight: NSLayoutConstraint?
     private var flattenedFilter: FlattenedFilter = .all
-    private var displayMode: FileListDisplayMode = .list
+    private var displayModeInternal: FileListDisplayMode = .list
+    var currentDisplayMode: FileListDisplayMode {
+        get { displayModeInternal }
+        set { displayModeInternal = newValue }
+    }
     private var pendingLayoutRefresh = false
     private var activeDirectoryLoadSpanID: UUID?
     private var activeDirectoryLoadStartTime: TimeInterval = 0
@@ -114,6 +120,20 @@ class FileListController: NSViewController {
         setupViews()
         setupStatusBar()
         setupBindings()
+        
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleGroupByChanged(_:)),
+            name: .groupByChanged,
+            object: nil
+        )
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleToggleTreeView),
+            name: .toggleTreeView,
+            object: nil
+        )
         
         // Defer directory loading to next run loop to avoid blocking contentViewController assignment
         DispatchQueue.main.async { [weak self] in
@@ -313,13 +333,15 @@ class FileListController: NSViewController {
 
     private func directoryLoadContext(for url: URL, extra: [String: String] = [:]) -> [String: String] {
         let displayModeName: String
-        switch displayMode {
+        switch currentDisplayMode {
         case .list:
             displayModeName = "list"
         case .grid:
             displayModeName = "grid"
         case .columns:
             displayModeName = "columns"
+        case .tree:
+            displayModeName = "tree"
         }
         var context: [String: String] = [
             "path": url.path,
@@ -672,7 +694,7 @@ class FileListController: NSViewController {
         fileListView.translatesAutoresizingMaskIntoConstraints = false
         fileListView.delegate = self
         listContainerView.addSubview(fileListView)
-        fileListView.setDisplayMode(displayMode)
+        fileListView.setDisplayMode(displayModeInternal)
         
         NSLayoutConstraint.activate([
             fileListView.topAnchor.constraint(equalTo: listContainerView.topAnchor),
@@ -683,7 +705,7 @@ class FileListController: NSViewController {
     }
     
     func updateViewMode(_ mode: FileListDisplayMode) {
-        guard mode != displayMode else { return }
+        guard mode != displayModeInternal else { return }
         
         // Remove current view
         fileListView.removeFromSuperview()
@@ -697,9 +719,11 @@ class FileListController: NSViewController {
             fileListView = gridView
         case .columns:
             fileListView = ColumnViewFileListView()
+        case .tree:
+            fileListView = FileListController.makeDefaultListView()
         }
         
-        displayMode = mode
+        displayModeInternal = mode
         addCurrentListView()
         
         // Restore state
@@ -720,10 +744,6 @@ class FileListController: NSViewController {
 
     func currentSelections() -> [FileMetadata] {
         fileListView.selectedFiles()
-    }
-
-    func currentDisplayMode() -> FileListDisplayMode {
-        displayMode
     }
 
     func recentDirectories(limit: Int = 6) -> [URL] {
@@ -963,6 +983,19 @@ class FileListController: NSViewController {
         return ModernFileListView(frame: .zero)
     }
 
+    // MARK: - Notification Handlers
+    @objc private func handleGroupByChanged(_ notification: Notification) {
+        if let option = notification.object as? GroupOption {
+            groupOption = option
+            UserDefaults.standard.set(option.rawValue, forKey: "groupByOption")
+            reloadCurrentDirectory()
+        }
+    }
+
+    @objc private func handleToggleTreeView() {
+        toggleTreeView()
+    }
+
     // MARK: - Responder Chain
     override func keyDown(with event: NSEvent) {
         let isCommand = event.modifierFlags.contains(.command)
@@ -1001,6 +1034,36 @@ class FileListController: NSViewController {
         default:
             super.keyDown(with: event)
         }
+    }
+
+    // MARK: - Group By
+    var groupedFiles: [(group: FileGroup, files: [FileMetadata])] {
+        guard groupOption != .none else { return [] }
+        
+        var groups: [FileGroup: [FileMetadata]] = [:]
+        
+        for file in allFiles {
+            let group = file.group(by: groupOption)
+            if groups[group] == nil {
+                groups[group] = []
+            }
+            groups[group]?.append(file)
+        }
+        
+        return groups.map { ($0.key, $0.value) }.sorted { $0.group.displayName < $1.group.displayName }
+    }
+    
+    var isGrouped: Bool {
+        return groupOption != .none
+    }
+    
+    func toggleTreeView() {
+        currentDisplayMode = currentDisplayMode == .tree ? .list : .tree
+        updateFileListView()
+    }
+    
+    private func updateFileListView() {
+        updateViewMode(currentDisplayMode)
     }
 }
 
