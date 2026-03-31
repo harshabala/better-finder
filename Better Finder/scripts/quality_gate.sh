@@ -80,7 +80,7 @@ if [[ "$KPI_CHECK" -eq 1 ]]; then
   if [ -d "/tmp/betterfinder-dataset-medium" ]; then
     echo "Running global search benchmark..."
     rm -rf /tmp/betterfinder-search-results
-    swift run BetterFinderBench run \
+    "$BIN_DIR/BetterFinderBench" run \
         --scenario global-search \
         --query "report" \
         --dataset /tmp/betterfinder-dataset-medium \
