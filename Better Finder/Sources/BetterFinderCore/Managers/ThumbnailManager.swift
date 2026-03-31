@@ -19,6 +19,37 @@ final class ThumbnailManager {
         cache.removeAllObjects()
     }
     
+    func reduceCache() {
+        cache.removeAllObjects()
+        AppLogger.shared.info("Thumbnail cache reduced", category: .storage)
+    }
+
+    func clearCache() {
+        cache.removeAllObjects()
+        Task {
+            await clearDiskCache()
+        }
+        AppLogger.shared.info("Thumbnail cache cleared", category: .storage)
+    }
+
+    private func clearDiskCache() async {
+        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let dir = support?.appendingPathComponent("BetterFinder/Thumbnails", isDirectory: true)
+        guard let cacheDir = dir else { return }
+        do {
+            let contents = try fileManager.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil)
+            for file in contents {
+                try fileManager.removeItem(at: file)
+            }
+        } catch {
+            AppLogger.shared.error(
+                "Failed to clear disk thumbnail cache",
+                category: .storage,
+                metadata: ["error": error.localizedDescription]
+            )
+        }
+    }
+    
     func supportsThumbnail(for url: URL) -> Bool {
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image) ||
