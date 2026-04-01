@@ -44,7 +44,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         startupProfiler.markPhaseStart(.appInit)
         AppLogger.shared.info("Application did finish launching", category: .app)
         SettingsManager.shared.applyTheme()
-        NSWindow.allowsAutomaticWindowTabbing = false
+        NSWindow.allowsAutomaticWindowTabbing = true
         setupMenu()
         memoryPressureHandler = MemoryPressureHandler.shared
         memoryPressureHandler?.startMonitoring()
