@@ -5,27 +5,35 @@ import CryptoKit
 
 final class ThumbnailManager {
     static let shared = ThumbnailManager()
-    
-    private let cache = NSCache<NSString, NSImage>()
+
+    static let memoryBudgetBytes = 100 * 1024 * 1024
+
+    private var cache: LRUCache<String, NSImage>
     private let ioQueue = DispatchQueue(label: "BetterFinder.ThumbnailIO", qos: .utility)
     private let generator = QLThumbnailGenerator.shared
     private let fileManager = FileManager.default
-    
+
+    private var currentMemoryBytes: Int = 0
+
     private init() {
-        cache.countLimit = 400
+        cache = LRUCache(maxEntries: 400)
     }
-    
+
     func clearMemoryCache() {
-        cache.removeAllObjects()
+        cache.removeAll()
+        currentMemoryBytes = 0
+        CacheBudgetManager.shared.updateUsage(name: "thumbnails", bytes: 0)
     }
-    
+
     func reduceCache() {
-        cache.removeAllObjects()
+        cache.evictLRU(count: cache.count / 2)
         AppLogger.shared.info("Thumbnail cache reduced", category: .storage)
     }
 
     func clearCache() {
-        cache.removeAllObjects()
+        cache.removeAll()
+        currentMemoryBytes = 0
+        CacheBudgetManager.shared.updateUsage(name: "thumbnails", bytes: 0)
         Task {
             await clearDiskCache()
         }
@@ -49,24 +57,27 @@ final class ThumbnailManager {
             )
         }
     }
-    
+
     func supportsThumbnail(for url: URL) -> Bool {
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image) ||
             type.conforms(to: .movie) ||
             type.conforms(to: .pdf)
     }
-    
+
     func cachedThumbnail(for url: URL, size: CGSize) -> NSImage? {
         let key = cacheKey(for: url, size: size)
-        if let image = cache.object(forKey: key as NSString) {
+        if let image = cache.get(key) {
             return image
         }
         let diskURL = diskURLForKey(key)
         do {
             let data = try Data(contentsOf: diskURL)
             if let image = NSImage(data: data) {
-                cache.setObject(image, forKey: key as NSString)
+                cache.set(key, value: image)
+                let imageSize = estimateMemorySize(of: image)
+                currentMemoryBytes += imageSize
+                CacheBudgetManager.shared.incrementUsage(name: "thumbnails", bytes: imageSize)
                 return image
             }
         } catch {
@@ -81,20 +92,20 @@ final class ThumbnailManager {
         }
         return nil
     }
-    
+
     func requestThumbnail(for url: URL, size: CGSize, completion: @escaping (NSImage?) -> Void) {
         if let cached = cachedThumbnail(for: url, size: size) {
             completion(cached)
             return
         }
-        
+
         let request = QLThumbnailGenerator.Request(
             fileAt: url,
             size: size,
             scale: NSScreen.main?.backingScaleFactor ?? 2.0,
             representationTypes: .all
         )
-        
+
         generator.generateBestRepresentation(for: request) { [weak self] rep, _ in
             guard let self else { return }
             guard let rep else {
@@ -103,12 +114,15 @@ final class ThumbnailManager {
             }
             let image = NSImage(cgImage: rep.cgImage, size: size)
             let key = self.cacheKey(for: url, size: size)
-            self.cache.setObject(image, forKey: key as NSString)
+            self.cache.set(key, value: image)
+            let imageSize = self.estimateMemorySize(of: image)
+            self.currentMemoryBytes += imageSize
+            CacheBudgetManager.shared.incrementUsage(name: "thumbnails", bytes: imageSize)
             self.persist(image: image, key: key)
             completion(image)
         }
     }
-    
+
     func prefetchThumbnails(for urls: [URL], size: CGSize) {
         ioQueue.async { [weak self] in
             guard let self else { return }
@@ -126,15 +140,37 @@ final class ThumbnailManager {
                     guard let self, let rep else { return }
                     let image = NSImage(cgImage: rep.cgImage, size: size)
                     let key = self.cacheKey(for: url, size: size)
-                    self.cache.setObject(image, forKey: key as NSString)
+                    self.cache.set(key, value: image)
+                    let imageSize = self.estimateMemorySize(of: image)
+                    self.currentMemoryBytes += imageSize
+                    CacheBudgetManager.shared.incrementUsage(name: "thumbnails", bytes: imageSize)
                     self.persist(image: image, key: key)
                 }
             }
         }
     }
-    
+
+    func evictLRU(bytesToFree: Int) {
+        var freedBytes = 0
+        let allKeys = cache.allKeys
+        for key in allKeys {
+            if freedBytes >= bytesToFree { break }
+            if let image = cache.get(key) {
+                freedBytes += estimateMemorySize(of: image)
+            }
+            cache.remove(key)
+        }
+        currentMemoryBytes = max(0, currentMemoryBytes - freedBytes)
+        CacheBudgetManager.shared.decrementUsage(name: "thumbnails", bytes: freedBytes)
+    }
+
+    private func estimateMemorySize(of image: NSImage) -> Int {
+        guard let rep = image.representations.first else { return 10000 }
+        return rep.pixelsWide * rep.pixelsHigh * 4
+    }
+
     // MARK: - Disk Cache
-    
+
     private func cacheKey(for url: URL, size: CGSize) -> String {
         let mod: TimeInterval
         do {
@@ -154,7 +190,7 @@ final class ThumbnailManager {
         let digest = SHA256.hash(data: Data(base.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
-    
+
     private func diskURLForKey(_ key: String) -> URL {
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let dir = support?.appendingPathComponent("BetterFinder/Thumbnails", isDirectory: true)
@@ -175,7 +211,7 @@ final class ThumbnailManager {
         }
         return URL(fileURLWithPath: "/tmp/\(key).png")
     }
-    
+
     private func persist(image: NSImage, key: String) {
         guard let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff),

@@ -3,7 +3,9 @@ import Foundation
 final class MetadataHotCache {
     static let shared = MetadataHotCache()
 
-    private let cache = NSCache<NSString, FileMetadataBox>()
+    static let memoryBudgetBytes = 50 * 1024 * 1024
+
+    private var cache: LRUCache<String, FileMetadata>
     private var cacheKeys = Set<String>()
     private let queue = DispatchQueue(label: "BetterFinder.MetadataHotCache", qos: .utility)
     private let keys: Set<URLResourceKey> = [
@@ -14,8 +16,10 @@ final class MetadataHotCache {
         .contentTypeKey
     ]
 
+    private var currentMemoryBytes: Int = 0
+
     private init() {
-        cache.countLimit = 20000
+        cache = LRUCache(maxEntries: 20000)
     }
 
     func metadata(for url: URL,
@@ -25,9 +29,9 @@ final class MetadataHotCache {
                   fallbackSize: Int64? = nil,
                   fallbackMtime: TimeInterval? = nil,
                   fallbackType: String? = nil) -> FileMetadata? {
-        let key = url.path as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached.value
+        let key = url.path
+        if let cached = cache.get(key) {
+            return cached
         }
 
         let values = resourceValues(for: url)
@@ -48,15 +52,19 @@ final class MetadataHotCache {
             type: type
         )
 
-        cache.setObject(FileMetadataBox(metadata), forKey: key)
-        cacheKeys.insert(url.path)
+        cache.set(key, value: metadata)
+        cacheKeys.insert(key)
+        let metadataSize = estimateMemorySize(of: metadata)
+        currentMemoryBytes += metadataSize
+        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
+
         return metadata
     }
 
     func metadata(for url: URL, resourceValues: URLResourceValues?) -> FileMetadata? {
-        let key = url.path as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached.value
+        let key = url.path
+        if let cached = cache.get(key) {
+            return cached
         }
 
         let values = resourceValues ?? self.resourceValues(for: url)
@@ -76,8 +84,12 @@ final class MetadataHotCache {
             type: type
         )
 
-        cache.setObject(FileMetadataBox(metadata), forKey: key)
-        cacheKeys.insert(url.path)
+        cache.set(key, value: metadata)
+        cacheKeys.insert(key)
+        let metadataSize = estimateMemorySize(of: metadata)
+        currentMemoryBytes += metadataSize
+        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
+
         return metadata
     }
 
@@ -91,7 +103,6 @@ final class MetadataHotCache {
         }
     }
 
-    /// Creates FileMetadata purely from index data without any filesystem calls
     func cachedMetadata(
         for url: URL,
         name: String,
@@ -101,9 +112,9 @@ final class MetadataHotCache {
         size: Int64,
         mtime: TimeInterval
     ) -> FileMetadata? {
-        let key = url.path as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached.value
+        let key = url.path
+        if let cached = cache.get(key) {
+            return cached
         }
 
         let type = MetadataHotCache.typeString(isDirectory: isDirectory, extension: ext)
@@ -117,8 +128,12 @@ final class MetadataHotCache {
             type: type
         )
 
-        cache.setObject(FileMetadataBox(metadata), forKey: key)
-        cacheKeys.insert(url.path)
+        cache.set(key, value: metadata)
+        cacheKeys.insert(key)
+        let metadataSize = estimateMemorySize(of: metadata)
+        currentMemoryBytes += metadataSize
+        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
+
         return metadata
     }
 
@@ -129,29 +144,50 @@ final class MetadataHotCache {
     }
 
     func invalidate(path: String) {
-        cache.removeObject(forKey: path as NSString)
-        cacheKeys.remove(path)
+        queue.async { [weak self] in
+            guard let self else { return }
+            if let metadata = self.cache.get(path) {
+                let size = self.estimateMemorySize(of: metadata)
+                self.currentMemoryBytes -= size
+                CacheBudgetManager.shared.decrementUsage(name: "metadata", bytes: size)
+            }
+            self.cache.remove(path)
+            self.cacheKeys.remove(path)
+        }
     }
 
     func invalidateAll() {
-        cache.removeAllObjects()
+        cache.removeAll()
         cacheKeys.removeAll()
+        currentMemoryBytes = 0
+        CacheBudgetManager.shared.updateUsage(name: "metadata", bytes: 0)
     }
 
     func evict(percentage: Int) {
         let countToRemove = max(1, cacheKeys.count * percentage / 100)
-        var removed = 0
-        for key in cacheKeys {
-            if removed >= countToRemove { break }
-            cache.removeObject(forKey: key as NSString)
+        cache.evictLRU(count: countToRemove)
+    }
+
+    func evictLRU(bytesToFree: Int) {
+        var freedBytes = 0
+        let allKeys = cache.allKeys
+        for key in allKeys {
+            if freedBytes >= bytesToFree { break }
+            if let metadata = cache.get(key) {
+                freedBytes += estimateMemorySize(of: metadata)
+            }
+            cache.remove(key)
             cacheKeys.remove(key)
-            removed += 1
         }
+        currentMemoryBytes = max(0, currentMemoryBytes - freedBytes)
+        CacheBudgetManager.shared.decrementUsage(name: "metadata", bytes: freedBytes)
     }
 
     func clear() {
-        cache.removeAllObjects()
+        cache.removeAll()
         cacheKeys.removeAll()
+        currentMemoryBytes = 0
+        CacheBudgetManager.shared.updateUsage(name: "metadata", bytes: 0)
     }
 
     private func resourceValues(for url: URL) -> URLResourceValues? {
@@ -168,6 +204,13 @@ final class MetadataHotCache {
             )
             return nil
         }
+    }
+
+    private func estimateMemorySize(of metadata: FileMetadata) -> Int {
+        let baseSize = 200
+        let nameSize = metadata.name.utf8.count
+        let typeSize = metadata.type.utf8.count
+        return baseSize + nameSize + typeSize
     }
 }
 
