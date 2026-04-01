@@ -1,6 +1,9 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
+// Future: Add MLX when local model is implemented
+// .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.1.0"),
+
 let package = Package(
     name: "BetterFinder",
     platforms: [
