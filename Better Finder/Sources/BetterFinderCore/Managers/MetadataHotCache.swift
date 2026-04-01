@@ -183,6 +183,12 @@ public final class MetadataHotCache {
         CacheBudgetManager.shared.decrementUsage(name: "metadata", bytes: freedBytes)
     }
 
+    public func stats() -> (count: Int, estimatedMemoryMB: Int) {
+        let count = cache.count
+        let memMB = currentMemoryBytes / (1024 * 1024)
+        return (count: count, estimatedMemoryMB: memMB)
+    }
+
     public func clear() {
         cache.removeAll()
         cacheKeys.removeAll()

@@ -37,6 +37,7 @@ public final class SuggestionReviewPanel: NSPanel {
             backing: .buffered,
             defer: false
         )
+        setupPanel()
     }
 
     private func setupPanel() {

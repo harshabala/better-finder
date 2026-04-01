@@ -1,0 +1,26 @@
+# SwiftFormat configuration for Better Finder
+--swiftversion 5.9
+--indent 4
+--indentcase true
+--trimwhitespace always
+--voidtype void
+--stripunusedargs closure-only
+--maxwidth 120
+--wraparguments before-first
+--wrapcollections before-first
+--closingparen balanced
+--commas always
+--decimalgrouping 3,4
+--elseposition same-line
+--guardelse next-line
+--importgrouping testable-bottom
+--operatorfunc spaced
+--ranges spaced
+--self remove
+--semicolons never
+--trailingclosures
+--xcodeindentation disabled
+
+# Disable rules that conflict with SwiftLint
+--disable redundantReturn
+--disable trailingCommas

@@ -5,7 +5,7 @@ class StartupProfiler {
     
     static let shared = StartupProfiler()
     
-    enum StartupPhase: String {
+    enum StartupPhase: String, CaseIterable {
         case appInit = "AppInit"
         case windowCreation = "WindowCreation"
         case directoryLoading = "DirectoryLoading"
@@ -53,5 +53,20 @@ class StartupProfiler {
                 durationMs: duration * 1000
             )
         }
+    }
+    
+    func report() -> String {
+        let metrics = getMetrics()
+        var lines: [String] = ["=== Startup Profile ==="]
+        lines.append("Total duration: \(String(format: "%.2f", metrics.totalDuration * 1000))ms")
+        lines.append("Memory at ready: \(metrics.memoryAtReady / 1024 / 1024)MB")
+        lines.append("")
+        lines.append("Phase breakdown:")
+        for phase in StartupPhase.allCases {
+            if let duration = metrics.phaseDurations[phase] {
+                lines.append("  \(phase.rawValue): \(String(format: "%.2f", duration * 1000))ms")
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 }
