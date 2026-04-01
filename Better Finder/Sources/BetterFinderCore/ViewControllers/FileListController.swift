@@ -121,6 +121,11 @@ class FileListController: NSViewController {
         setupStatusBar()
         setupBindings()
         
+        if let rawValue = UserDefaults.standard.string(forKey: "groupByOption"),
+           let option = GroupOption(rawValue: rawValue) {
+            groupOption = option
+        }
+        
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleGroupByChanged(_:)),
@@ -576,6 +581,15 @@ class FileListController: NSViewController {
                 applyFlattenedFilter()
             } else {
                 fileListView.setFiles(allFiles)
+                if isGrouped {
+                    let collapsedStates = Dictionary(uniqueKeysWithValues: fileListView.sectionData.map { ($0.group, $0.isCollapsed) })
+                    let newSectionData = groupedFiles.map { group -> (group: FileGroup, files: [FileMetadata], isCollapsed: Bool) in
+                        (group.group, group.files, collapsedStates[group.group] ?? false)
+                    }
+                    fileListView.setSectionData(newSectionData)
+                } else {
+                    fileListView.setSectionData([])
+                }
             }
             return
         }

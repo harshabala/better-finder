@@ -442,6 +442,13 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     func cellView(atRow row: Int) -> NSTableCellView? {
         nil
     }
+
+    func setSectionData(_ data: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)]) {
+    }
+
+    var sectionData: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)] {
+        return []
+    }
 }
 
 final class MetalListMTKView: MTKView {

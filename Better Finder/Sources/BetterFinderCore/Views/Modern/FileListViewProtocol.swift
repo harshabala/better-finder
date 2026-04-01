@@ -13,4 +13,6 @@ protocol FileListViewProtocol: AnyObject {
     func selectAll()
     var selectedRow: Int { get }
     func cellView(atRow row: Int) -> NSTableCellView?
+    func setSectionData(_ data: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)])
+    var sectionData: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)] { get }
 }

@@ -92,7 +92,14 @@ class TreeFileListView: NSOutlineView, FileListViewProtocol {
     func refresh() {
         reloadData()
     }
-    
+
+    var sectionData: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)] {
+        return []
+    }
+
+    func setSectionData(_ data: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)]) {
+    }
+
     // MARK: - Tree Building
     
     struct TreeNode {

@@ -31,7 +31,7 @@ final class ModernFileListView: NSView {
     )
     
     private var tagPopover: TagEditorPopover?
-    private var sectionData: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)] = []
+    internal var sectionData: [(group: FileGroup, files: [FileMetadata], isCollapsed: Bool)] = []
 
     // MARK: - Init
     override init(frame: NSRect) {
