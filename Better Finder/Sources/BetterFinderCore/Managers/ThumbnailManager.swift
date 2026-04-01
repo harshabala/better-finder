@@ -3,8 +3,8 @@ import QuickLookThumbnailing
 import UniformTypeIdentifiers
 import CryptoKit
 
-final class ThumbnailManager {
-    static let shared = ThumbnailManager()
+public final class ThumbnailManager {
+    public static let shared = ThumbnailManager()
 
     static let memoryBudgetBytes = 100 * 1024 * 1024
 
@@ -19,18 +19,18 @@ final class ThumbnailManager {
         cache = LRUCache(maxEntries: 400)
     }
 
-    func clearMemoryCache() {
+    public func clearMemoryCache() {
         cache.removeAll()
         currentMemoryBytes = 0
         CacheBudgetManager.shared.updateUsage(name: "thumbnails", bytes: 0)
     }
 
-    func reduceCache() {
+    public func reduceCache() {
         cache.evictLRU(count: cache.count / 2)
         AppLogger.shared.info("Thumbnail cache reduced", category: .storage)
     }
 
-    func clearCache() {
+    public func clearCache() {
         cache.removeAll()
         currentMemoryBytes = 0
         CacheBudgetManager.shared.updateUsage(name: "thumbnails", bytes: 0)
@@ -58,14 +58,14 @@ final class ThumbnailManager {
         }
     }
 
-    func supportsThumbnail(for url: URL) -> Bool {
+    public func supportsThumbnail(for url: URL) -> Bool {
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image) ||
             type.conforms(to: .movie) ||
             type.conforms(to: .pdf)
     }
 
-    func cachedThumbnail(for url: URL, size: CGSize) -> NSImage? {
+    public func cachedThumbnail(for url: URL, size: CGSize) -> NSImage? {
         let key = cacheKey(for: url, size: size)
         if let image = cache.get(key) {
             return image
@@ -93,7 +93,7 @@ final class ThumbnailManager {
         return nil
     }
 
-    func requestThumbnail(for url: URL, size: CGSize, completion: @escaping (NSImage?) -> Void) {
+    public func requestThumbnail(for url: URL, size: CGSize, completion: @escaping (NSImage?) -> Void) {
         if let cached = cachedThumbnail(for: url, size: size) {
             completion(cached)
             return
@@ -123,7 +123,7 @@ final class ThumbnailManager {
         }
     }
 
-    func prefetchThumbnails(for urls: [URL], size: CGSize) {
+    public func prefetchThumbnails(for urls: [URL], size: CGSize) {
         ioQueue.async { [weak self] in
             guard let self else { return }
             for url in urls {
