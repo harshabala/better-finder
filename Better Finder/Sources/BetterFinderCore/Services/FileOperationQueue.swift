@@ -1,12 +1,13 @@
 import Foundation
 import Combine
+import AppKit
 
 class FileOperationQueue: ObservableObject {
     
     static let shared = FileOperationQueue()
     
     @Published private(set) var items: [BatchOperationItem] = []
-    @Published private(set) var isRunning = false
+    @Published var isRunning = false
     
     private var operationQueue = OperationQueue()
     private var cancellables = Set<AnyCancellable>()
@@ -90,6 +91,69 @@ class FileOperationQueue: ObservableObject {
         )
     }
     
+    func executeWithConflictResolution(
+        operations: [BatchOperationType],
+        parallel: Bool = true,
+        parentWindow: NSWindow? = nil
+    ) async -> BatchOperationResult {
+        let resolver = FileConflictResolver()
+        return await executeWithResolver(resolver, operations: operations, parallel: parallel, parentWindow: parentWindow)
+    }
+    
+    func executeWithResolver(
+        _ resolver: FileConflictResolver,
+        operations: [BatchOperationType],
+        parallel: Bool = true,
+        parentWindow: NSWindow? = nil
+    ) async -> BatchOperationResult {
+        isRunning = true
+        defer {
+            isRunning = false
+            resolver.reset()
+        }
+        
+        let startTime = Date()
+        let items = operations.map { BatchOperationItem(type: $0) }
+        
+        var successCount = 0
+        var failureCount = 0
+        var cancelledCount = 0
+        
+        if parallel {
+            await withTaskGroup(of: Void.self) { group in
+                for item in items {
+                    group.addTask {
+                        let result = await self.executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
+                        switch result {
+                        case .completed: await MainActor.run { successCount += 1 }
+                        case .failed: await MainActor.run { failureCount += 1 }
+                        case .cancelled: await MainActor.run { cancelledCount += 1 }
+                        default: break
+                        }
+                    }
+                }
+            }
+        } else {
+            for item in items {
+                let result = await executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
+                switch result {
+                case .completed: successCount += 1
+                case .failed: failureCount += 1
+                case .cancelled: cancelledCount += 1
+                default: break
+                }
+            }
+        }
+        
+        let duration = Date().timeIntervalSince(startTime)
+        return BatchOperationResult(
+            successCount: successCount,
+            failureCount: failureCount,
+            cancelledCount: cancelledCount,
+            duration: duration
+        )
+    }
+    
     private func executeOperation(_ item: BatchOperationItem) async -> BatchOperationItem.Status {
         switch item.type {
         case .move(let source, let dest):
@@ -103,7 +167,74 @@ class FileOperationQueue: ObservableObject {
         }
     }
     
-    private func performMove(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    private func executeOperationWithResolver(
+        _ resolver: FileConflictResolver,
+        item: BatchOperationItem,
+        parentWindow: NSWindow?
+    ) async -> BatchOperationItem.Status {
+        switch item.type {
+        case .move(let source, let dest):
+            if let conflict = checkForConflict(source: source, destination: dest) {
+                let resolution = await resolver.resolve(conflict: conflict, parentWindow: parentWindow)
+                switch resolution {
+                case .skip:
+                    return .cancelled
+                case .replace:
+                    return await performMove(source: source, dest: dest)
+                case .rename:
+                    return await performRenameWithConflict(source: source, dest: dest)
+                }
+            }
+            return await performMove(source: source, dest: dest)
+            
+        case .copy(let source, let dest):
+            if let conflict = checkForConflict(source: source, destination: dest) {
+                let resolution = await resolver.resolve(conflict: conflict, parentWindow: parentWindow)
+                switch resolution {
+                case .skip:
+                    return .cancelled
+                case .replace:
+                    return await performCopy(source: source, dest: dest)
+                case .rename:
+                    return await performCopyWithRename(source: source, dest: dest)
+                }
+            }
+            return await performCopy(source: source, dest: dest)
+            
+        case .trash(let url):
+            return await performTrash(url: url)
+            
+        case .rename(let url, let newName):
+            return await performRename(url: url, newName: newName)
+        }
+    }
+    
+    private func checkForConflict(source: URL, destination: URL) -> FileConflict? {
+        let fm = FileManager.default
+        
+        guard fm.fileExists(atPath: destination.path) else {
+            return nil
+        }
+        
+        let sourceAttrs = try? fm.attributesOfItem(atPath: source.path)
+        let destAttrs = try? fm.attributesOfItem(atPath: destination.path)
+        
+        let sourceSize = sourceAttrs?[.size] as? Int64 ?? 0
+        let destSize = destAttrs?[.size] as? Int64 ?? 0
+        let sourceDate = sourceAttrs?[.modificationDate] as? Date ?? Date()
+        let destDate = destAttrs?[.modificationDate] as? Date ?? Date()
+        
+        return FileConflict(
+            source: source,
+            destination: destination,
+            sourceSize: sourceSize,
+            destSize: destSize,
+            sourceDate: sourceDate,
+            destDate: destDate
+        )
+    }
+    
+    func performMove(source: URL, dest: URL) async -> BatchOperationItem.Status {
         do {
             try FileManager.default.moveItem(at: source, to: dest)
             return .completed
@@ -112,7 +243,7 @@ class FileOperationQueue: ObservableObject {
         }
     }
     
-    private func performCopy(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    func performCopy(source: URL, dest: URL) async -> BatchOperationItem.Status {
         do {
             try FileManager.default.copyItem(at: source, to: dest)
             return .completed
@@ -121,7 +252,7 @@ class FileOperationQueue: ObservableObject {
         }
     }
     
-    private func performTrash(url: URL) async -> BatchOperationItem.Status {
+    func performTrash(url: URL) async -> BatchOperationItem.Status {
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             return .completed
@@ -130,7 +261,7 @@ class FileOperationQueue: ObservableObject {
         }
     }
     
-    private func performRename(url: URL, newName: String) async -> BatchOperationItem.Status {
+    func performRename(url: URL, newName: String) async -> BatchOperationItem.Status {
         let newURL = url.deletingLastPathComponent().appendingPathComponent(newName)
         do {
             try FileManager.default.moveItem(at: url, to: newURL)
@@ -138,5 +269,49 @@ class FileOperationQueue: ObservableObject {
         } catch {
             return .failed
         }
+    }
+    
+    private func performCopyWithRename(source: URL, dest: URL) async -> BatchOperationItem.Status {
+        let baseName = dest.deletingPathExtension().lastPathComponent
+        let ext = dest.pathExtension
+        let directory = dest.deletingLastPathComponent()
+        
+        var counter = 1
+        var newName: String
+        var newDest: URL
+        
+        repeat {
+            if ext.isEmpty {
+                newName = "\(baseName) (\(counter))"
+            } else {
+                newName = "\(baseName) (\(counter)).\(ext)"
+            }
+            newDest = directory.appendingPathComponent(newName)
+            counter += 1
+        } while FileManager.default.fileExists(atPath: newDest.path)
+        
+        return await performCopy(source: source, dest: newDest)
+    }
+    
+    private func performRenameWithConflict(source: URL, dest: URL) async -> BatchOperationItem.Status {
+        let baseName = dest.deletingPathExtension().lastPathComponent
+        let ext = dest.pathExtension
+        let directory = dest.deletingLastPathComponent()
+        
+        var counter = 1
+        var newName: String
+        var newDest: URL
+        
+        repeat {
+            if ext.isEmpty {
+                newName = "\(baseName) (\(counter))"
+            } else {
+                newName = "\(baseName) (\(counter)).\(ext)"
+            }
+            newDest = directory.appendingPathComponent(newName)
+            counter += 1
+        } while FileManager.default.fileExists(atPath: newDest.path)
+        
+        return await performMove(source: source, dest: newDest)
     }
 }
