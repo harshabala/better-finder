@@ -1,5 +1,9 @@
 import AppKit
 
+extension Notification.Name {
+    static let sidebarVisibilityDidChange = Notification.Name("SidebarVisibilityDidChange")
+}
+
 class ModernSidebarView: NSView {
     
     private let scrollView = NSScrollView()
@@ -19,11 +23,13 @@ class ModernSidebarView: NSView {
     
     private class SidebarSection {
         let title: String
+        let visibilityKey: String?
         var items: [SidebarItem]
         var isExpanded: Bool = true
         
-        init(title: String, items: [SidebarItem] = []) {
+        init(title: String, visibilityKey: String? = nil, items: [SidebarItem] = []) {
             self.title = title
+            self.visibilityKey = visibilityKey
             self.items = items
         }
     }
@@ -35,6 +41,8 @@ class ModernSidebarView: NSView {
         bonjourBrowser?.delegate = self
         bonjourBrowser?.startBrowsing()
         loadSections()
+        
+        NotificationCenter.default.addObserver(self, selector: #selector(handleVisibilityChange), name: .sidebarVisibilityDidChange, object: nil)
     }
     
     required init?(coder: NSCoder) { fatalError() }
@@ -78,18 +86,18 @@ class ModernSidebarView: NSView {
         sidebarItems = []
         
         // Favorites
-        let favorites = SidebarSection(title: "Favorites")
+        let favorites = SidebarSection(title: "Favorites", visibilityKey: "ShowFavoritesSection")
         sidebarItems.append(favorites)
         
         // Recents
-        let recents = SidebarSection(title: "Recents")
+        let recents = SidebarSection(title: "Recents", visibilityKey: "ShowRecentSection")
         sidebarItems.append(recents)
         
         // Flattened
         let flattened = SidebarSection(title: "Flattened")
         sidebarItems.append(flattened)
 
-        // Places
+        // Places - separate Documents and Applications items for visibility control
         let placesSection = SidebarSection(title: "Places")
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
@@ -201,6 +209,22 @@ class ModernSidebarView: NSView {
         }
     }
     
+    @objc private func handleVisibilityChange() {
+        outlineView.reloadData()
+        for section in sidebarItems {
+            if isSectionVisible(section) {
+                outlineView.expandItem(section)
+            } else {
+                outlineView.collapseItem(section)
+            }
+        }
+    }
+    
+    private func isSectionVisible(_ section: SidebarSection) -> Bool {
+        guard let key = section.visibilityKey else { return true }
+        return UserDefaults.standard.bool(forKey: key)
+    }
+    
     func addFavorite(url: URL) {
         guard let favorites = sidebarItems.first(where: { $0.title == "Favorites" }) else { return }
         let item = SidebarItem(name: url.lastPathComponent, url: url, iconName: "folder", opensFlattened: false, searchQuery: nil)
@@ -275,24 +299,42 @@ class ModernSidebarView: NSView {
 extension ModernSidebarView: NSOutlineViewDataSource {
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
         if item == nil {
-            return sidebarItems.count
+            return visibleSections.count
         } else if let section = item as? SidebarSection {
-            return section.items.count
+            return visibleItems(in: section).count
         }
         return 0
     }
     
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if item == nil {
-            return sidebarItems[index]
+            return visibleSections[index]
         } else if let section = item as? SidebarSection {
-            return section.items[index]
+            return visibleItems(in: section)[index]
         }
         return ""
     }
     
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
         return item is SidebarSection
+    }
+    
+    private var visibleSections: [SidebarSection] {
+        sidebarItems.filter { isSectionVisible($0) }
+    }
+    
+    private func visibleItems(in section: SidebarSection) -> [SidebarItem] {
+        if section.title == "Places" {
+            return section.items.filter { item in
+                if item.name == "Applications" {
+                    return UserDefaults.standard.bool(forKey: "ShowApplicationsSection")
+                } else if item.name == "Documents" {
+                    return UserDefaults.standard.bool(forKey: "ShowDocumentsSection")
+                }
+                return true
+            }
+        }
+        return section.items
     }
 }
 

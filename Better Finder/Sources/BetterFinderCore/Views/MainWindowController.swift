@@ -879,6 +879,7 @@ extension MainWindowController {
         // Snapshot the current content
         guard let snapshot = contentView.bitmapImageRepForCachingDisplay(in: contentView.bounds) else {
             contentItem.viewController = newController
+            updateWindowTitle()
             return
         }
         contentView.cacheDisplay(in: contentView.bounds, to: snapshot)
@@ -895,6 +896,12 @@ extension MainWindowController {
         contentItem.viewController = newController
         newController.view.addSubview(overlayView)
 
+        if DesignSystem.prefersReducedMotion() {
+            overlayView.removeFromSuperview()
+            updateWindowTitle()
+            return
+        }
+
         // Fade out the snapshot
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = DesignSystem.Animation.fast
@@ -902,7 +909,17 @@ extension MainWindowController {
             overlayView.animator().alphaValue = 0
         }, completionHandler: {
             overlayView.removeFromSuperview()
+            self.updateWindowTitle()
         })
+    }
+
+    func updateWindowTitle() {
+        guard let window, !isShowingHomepage else {
+            window?.title = "Better Finder"
+            return
+        }
+        let currentDir = paneContainer.activeFileListController()?.currentDirectoryURL() ?? FileManager.default.homeDirectoryForCurrentUser
+        window.title = currentDir.lastPathComponent.isEmpty ? currentDir.path : currentDir.lastPathComponent
     }
 }
 
@@ -914,6 +931,7 @@ extension MainWindowController: ModernSidebarDelegate {
             setFlattenedMode(true)
         }
         paneContainer.openDirectory(url, inNewTab: false)
+        updateWindowTitle()
         if let searchQuery {
             applySearch(searchQuery)
         }
@@ -933,6 +951,7 @@ extension MainWindowController: HomepageDelegate {
     func homepage(_ controller: HomepageViewController, didSelectURL url: URL) {
         showFileBrowser()
         paneContainer.openDirectory(url, inNewTab: false)
+        updateWindowTitle()
     }
 }
 

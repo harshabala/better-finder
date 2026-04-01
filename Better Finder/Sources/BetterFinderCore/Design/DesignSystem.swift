@@ -2,6 +2,11 @@ import AppKit
 
 public struct DesignSystem {
     
+    // MARK: - Reduced Motion
+    public static func prefersReducedMotion() -> Bool {
+        return UserDefaults.standard.bool(forKey: "NSReducedMotionPreference")
+    }
+    
     // MARK: - Colors (System)
     public enum Colors {
         // Backgrounds

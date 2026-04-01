@@ -424,6 +424,20 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         let find = createMenuItem(title: "Search", action: #selector(MainWindowController.focusSearch(_:)), hotkeyAction: .search)
         findMenu.addItem(find)
         searchItem = find
+        
+        // Help menu
+        let helpMenuItem = NSMenuItem()
+        mainMenu.addItem(helpMenuItem)
+        let helpMenu = NSMenu(title: "Help")
+        helpMenuItem.submenu = helpMenu
+        
+        let takeTour = NSMenuItem(title: "Take Tour", action: #selector(takeTour(_:)), keyEquivalent: "")
+        takeTour.target = self
+        helpMenu.addItem(takeTour)
+    }
+    
+    @objc func takeTour(_ sender: Any?) {
+        showOnboardingWindow()
     }
     
     private func createMenuItem(title: String, action: Selector, hotkeyAction: HotkeyManager.Action) -> NSMenuItem {

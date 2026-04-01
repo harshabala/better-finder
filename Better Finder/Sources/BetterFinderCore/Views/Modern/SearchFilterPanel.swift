@@ -297,6 +297,13 @@ final class SearchFilterPanel: NSView {
         isExpanded.toggle()
         toggleButton.state = isExpanded ? .on : .off
 
+        if DesignSystem.prefersReducedMotion() {
+            heightConstraint?.constant = isExpanded ? expandedHeight : collapseHeight
+            containerView.subviews.first?.isHidden = !isExpanded
+            layoutSubtreeIfNeeded()
+            return
+        }
+
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             context.allowsImplicitAnimation = true

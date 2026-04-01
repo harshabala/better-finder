@@ -743,15 +743,16 @@ class FileListController: NSViewController {
         fileListView.removeFromSuperview()
         
         // Create new view based on mode
+        // Note: columns and tree modes are disabled due to incomplete implementation
+        // - ColumnView uses deprecated NSBrowser API
+        // - TreeFileListView exists but tree browsing is not fully integrated
         switch mode {
         case .list:
             fileListView = FileListController.makeDefaultListView()
         case .grid:
             let gridView = ModernFileListView()
             fileListView = gridView
-        case .columns:
-            fileListView = ColumnViewFileListView()
-        case .tree:
+        case .columns, .tree:
             fileListView = FileListController.makeDefaultListView()
         }
         

@@ -79,18 +79,22 @@ class SidebarSettingsView: NSView {
 
     @objc func favoritesChanged(_ sender: NSSwitch) {
         manager.showFavoritesSection = (sender.state == .on)
+        NotificationCenter.default.post(name: .sidebarVisibilityDidChange, object: nil)
     }
 
     @objc func recentChanged(_ sender: NSSwitch) {
         manager.showRecentSection = (sender.state == .on)
+        NotificationCenter.default.post(name: .sidebarVisibilityDidChange, object: nil)
     }
 
     @objc func applicationsChanged(_ sender: NSSwitch) {
         manager.showApplicationsSection = (sender.state == .on)
+        NotificationCenter.default.post(name: .sidebarVisibilityDidChange, object: nil)
     }
 
     @objc func documentsChanged(_ sender: NSSwitch) {
         manager.showDocumentsSection = (sender.state == .on)
+        NotificationCenter.default.post(name: .sidebarVisibilityDidChange, object: nil)
     }
 
     @objc func iconSizeChanged(_ sender: NSPopUpButton) {

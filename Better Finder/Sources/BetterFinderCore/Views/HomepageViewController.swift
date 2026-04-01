@@ -569,6 +569,7 @@ private final class QuickAccessButton: NSView {
     @objc private func clicked() { action(url) }
 
     override func mouseEntered(with event: NSEvent) {
+        if DesignSystem.prefersReducedMotion() { return }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = DesignSystem.Animation.fast
             animator().layer?.backgroundColor = DesignSystem.Colors.surfaceHover.cgColor
@@ -576,6 +577,7 @@ private final class QuickAccessButton: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        if DesignSystem.prefersReducedMotion() { return }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = DesignSystem.Animation.fast
             animator().layer?.backgroundColor = NSColor.clear.cgColor
@@ -609,6 +611,7 @@ private final class HoverRowView: NSView {
     @objc private func clicked() { action(url) }
 
     override func mouseEntered(with event: NSEvent) {
+        if DesignSystem.prefersReducedMotion() { return }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = DesignSystem.Animation.fast
             animator().layer?.backgroundColor = DesignSystem.Colors.surfaceHover.cgColor
@@ -616,6 +619,7 @@ private final class HoverRowView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        if DesignSystem.prefersReducedMotion() { return }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = DesignSystem.Animation.fast
             animator().layer?.backgroundColor = NSColor.clear.cgColor
