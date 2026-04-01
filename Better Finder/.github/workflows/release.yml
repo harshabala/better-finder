@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+env:
+  APP_NAME: Better Finder
+  CODE_SIGN_IDENTITY: "-"
+  DEVELOPER_ID_CERT: ${{ secrets.DEVELOPER_ID_CERT }}
+  APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Build Release
+        run: swift build -c release --product BetterFinder
+
+      - name: Package App
+        run: ./package_app.sh
+
+      - name: Code Sign App
+        run: |
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" login.keychain-db
+          codesign --force --deep --sign "$DEVELOPER_ID_CERT" "$APP_NAME.app"
+
+      - name: Create DMG
+        run: ./create_dmg.sh
+
+      - name: Notarize
+        run: ./Scripts/notarize.sh "$APP_NAME.app"
+
+      - name: Staple Notarization
+        run: xcrun stapler staple "$APP_NAME.app"
+
+      - name: Re-sign DMG
+        run: |
+          hdiutil attach "$DMG_NAME" -mountpoint /Volumes/"$APP_NAME"
+          codesign --force --sign "$DEVELOPER_ID_CERT" /Volumes/"$APP_NAME/$APP_NAME.app"
+          hdiutil detach /Volumes/"$APP_NAME"
+          hdiutil convert "$DMG_NAME" -format UDZO -o "${DMG_NAME%.dmg}_signed.dmg"
+          mv "${DMG_NAME%.dmg}_signed.dmg" "$DMG_NAME"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-${{ github.ref_name }}
+          path: ${{ env.DMG_NAME }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-${{ github.ref_name }}
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: ${{ env.DMG_NAME }}
+          generate_release_notes: true
