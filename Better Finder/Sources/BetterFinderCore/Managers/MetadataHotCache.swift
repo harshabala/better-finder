@@ -1,7 +1,7 @@
 import Foundation
 
-final class MetadataHotCache {
-    static let shared = MetadataHotCache()
+public final class MetadataHotCache {
+    public static let shared = MetadataHotCache()
 
     static let memoryBudgetBytes = 50 * 1024 * 1024
 
@@ -22,7 +22,7 @@ final class MetadataHotCache {
         cache = LRUCache(maxEntries: 20000)
     }
 
-    func metadata(for url: URL,
+    public func metadata(for url: URL,
                   fallbackName: String? = nil,
                   fallbackIsDirectory: Bool? = nil,
                   fallbackIsHidden: Bool? = nil,
@@ -61,7 +61,7 @@ final class MetadataHotCache {
         return metadata
     }
 
-    func metadata(for url: URL, resourceValues: URLResourceValues?) -> FileMetadata? {
+    public func metadata(for url: URL, resourceValues: URLResourceValues?) -> FileMetadata? {
         let key = url.path
         if let cached = cache.get(key) {
             return cached
@@ -93,7 +93,7 @@ final class MetadataHotCache {
         return metadata
     }
 
-    func warm(urls: [URL]) {
+    public func warm(urls: [URL]) {
         guard !urls.isEmpty else { return }
         queue.async { [weak self] in
             guard let self else { return }
@@ -103,7 +103,7 @@ final class MetadataHotCache {
         }
     }
 
-    func cachedMetadata(
+    public func cachedMetadata(
         for url: URL,
         name: String,
         extension ext: String,
@@ -143,7 +143,7 @@ final class MetadataHotCache {
         return ext.uppercased() + " file"
     }
 
-    func invalidate(path: String) {
+    public func invalidate(path: String) {
         queue.async { [weak self] in
             guard let self else { return }
             if let metadata = self.cache.get(path) {
@@ -156,19 +156,19 @@ final class MetadataHotCache {
         }
     }
 
-    func invalidateAll() {
+    public func invalidateAll() {
         cache.removeAll()
         cacheKeys.removeAll()
         currentMemoryBytes = 0
         CacheBudgetManager.shared.updateUsage(name: "metadata", bytes: 0)
     }
 
-    func evict(percentage: Int) {
+    public func evict(percentage: Int) {
         let countToRemove = max(1, cacheKeys.count * percentage / 100)
         cache.evictLRU(count: countToRemove)
     }
 
-    func evictLRU(bytesToFree: Int) {
+    public func evictLRU(bytesToFree: Int) {
         var freedBytes = 0
         let allKeys = cache.allKeys
         for key in allKeys {
@@ -183,7 +183,7 @@ final class MetadataHotCache {
         CacheBudgetManager.shared.decrementUsage(name: "metadata", bytes: freedBytes)
     }
 
-    func clear() {
+    public func clear() {
         cache.removeAll()
         cacheKeys.removeAll()
         currentMemoryBytes = 0
