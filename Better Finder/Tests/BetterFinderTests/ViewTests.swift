@@ -8,15 +8,11 @@ final class ViewTests: XCTestCase {
     // MARK: - FileMetadata Tests
     
     private func makeTempDir() throws -> URL {
-        let base = URL(fileURLWithPath: NSTemporaryDirectory())
-        let dir = base.appendingPathComponent("BetterFinderViewTests_\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        TestHelpers.makeTempDir(prefix: "BetterFinderViewTests")
     }
-    
+
     private func writeFile(_ url: URL, bytes: Int) throws {
-        let data = Data(repeating: 0xCD, count: bytes)
-        try data.write(to: url, options: .atomic)
+        TestHelpers.writeFile(at: url, bytes: bytes)
     }
 
     private func currentCollectionItemSize(
@@ -37,13 +33,7 @@ final class ViewTests: XCTestCase {
     
     override func tearDown() {
         super.tearDown()
-        let tempBase = URL(fileURLWithPath: NSTemporaryDirectory())
-        let fm = FileManager.default
-        if let contents = try? fm.contentsOfDirectory(at: tempBase, includingPropertiesForKeys: nil) {
-            for url in contents where url.lastPathComponent.hasPrefix("BetterFinderViewTests_") {
-                try? fm.removeItem(at: url)
-            }
-        }
+        TestHelpers.cleanupTempDirs(withPrefix: "BetterFinderViewTests")
     }
     
     func testFileMetadataDirectory() throws {

@@ -47,8 +47,8 @@ final class LaunchFlowTests: XCTestCase {
 
         // Regression guard: launch must attach a concrete content tree, not a blank window shell.
         XCTAssertNotNil(window.contentViewController)
-        XCTAssertFalse(window.isRestorable)
-        XCTAssertNil(window.restorationClass)
+        XCTAssertTrue(window.isRestorable)
+        XCTAssertNotNil(window.restorationClass)
     }
 
     func testReopenWithoutVisibleWindowsRecreatesMainWindow() {

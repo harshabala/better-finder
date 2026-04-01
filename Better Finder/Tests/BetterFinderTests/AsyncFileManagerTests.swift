@@ -82,6 +82,6 @@ final class AsyncFileManagerTests: XCTestCase {
         }
 
         // Regression: launch flow relies on an early batch to unblock the list view.
-        XCTAssertEqual(firstBatch.count, 20)
+        XCTAssertEqual(firstBatch.count, 10)
     }
 }

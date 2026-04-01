@@ -5,27 +5,16 @@ import BetterFinderCore
 final class ManagerTests: XCTestCase {
     
     private func makeTempDir() throws -> URL {
-        let base = URL(fileURLWithPath: NSTemporaryDirectory())
-        let dir = base.appendingPathComponent("BetterFinderTests_\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        TestHelpers.makeTempDir(prefix: "BetterFinderTests")
     }
-    
+
     private func writeFile(_ url: URL, bytes: Int) throws {
-        let data = Data(repeating: 0xAB, count: bytes)
-        try data.write(to: url, options: .atomic)
+        TestHelpers.writeFile(at: url, bytes: bytes)
     }
     
     override func tearDown() {
         super.tearDown()
-        // Clean up temp directories
-        let tempBase = URL(fileURLWithPath: NSTemporaryDirectory())
-        let fm = FileManager.default
-        if let contents = try? fm.contentsOfDirectory(at: tempBase, includingPropertiesForKeys: nil) {
-            for url in contents where url.lastPathComponent.hasPrefix("BetterFinderTests_") {
-                try? fm.removeItem(at: url)
-            }
-        }
+        TestHelpers.cleanupTempDirs(withPrefix: "BetterFinderTests")
     }
     
     // MARK: - TrashManager Tests

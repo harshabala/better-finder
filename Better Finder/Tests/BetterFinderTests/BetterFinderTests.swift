@@ -4,15 +4,11 @@ import BetterFinderCore
 final class BetterFinderTests: XCTestCase {
     
     private func makeTempDir() throws -> URL {
-        let base = URL(fileURLWithPath: NSTemporaryDirectory())
-        let dir = base.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        TestHelpers.makeTempDir()
     }
-    
+
     private func writeFile(_ url: URL, bytes: Int) throws {
-        let data = Data(repeating: 0xAB, count: bytes)
-        try data.write(to: url, options: .atomic)
+        TestHelpers.writeFile(at: url, bytes: bytes)
     }
     
     // MARK: - Icon Manager Tests

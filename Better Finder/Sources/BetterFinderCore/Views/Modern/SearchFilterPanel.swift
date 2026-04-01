@@ -84,13 +84,22 @@ final class SearchFilterPanel: NSView {
     private static let mediaExtensions = Set(["mp3", "wav", "aac", "flac", "m4a", "mp4", "mov", "avi", "mkv", "wmv", "mpg", "mpeg", "m4v", "webm"])
     private static let archiveExtensions = Set(["zip", "tar", "gz", "bz2", "xz", "rar", "7z", "dmg", "pkg", "deb", "rpm"])
 
+    private var hasSetupViews = false
+    
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        setupViews()
     }
-
+    
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+    
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if !hasSetupViews {
+            setupViews()
+            hasSetupViews = true
+        }
     }
 
     private func setupViews() {
