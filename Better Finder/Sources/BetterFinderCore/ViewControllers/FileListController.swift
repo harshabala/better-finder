@@ -1154,6 +1154,7 @@ extension FileListController: ModernFileListDelegate {
     func fileListDidChangeSelection(_ fileList: FileListViewProtocol) {
         selectedFile = fileList.selectedFile()
         prefetchAdjacentDirectories()
+        delegate?.fileListController(self, didSelectFile: selectedFile)
     }
     
     func fileList(_ fileList: FileListViewProtocol, didDoubleClickFile file: FileMetadata) {
@@ -1281,6 +1282,11 @@ extension FileListController: ModernFileListDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Copy", action: #selector(contextCopy), keyEquivalent: "")
         menu.addItem(withTitle: "Paste", action: #selector(contextPaste), keyEquivalent: "")
+        menu.addItem(withTitle: "Copy Path", action: #selector(contextCopyPath), keyEquivalent: "")
+        menu.addItem(withTitle: "New Folder", action: #selector(contextNewFolder), keyEquivalent: "")
+        
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Show in Finder", action: #selector(contextShowInFinder), keyEquivalent: "")
         
         menu.addItem(.separator())
         menu.addItem(withTitle: "Share...", action: #selector(contextShare(_:)), keyEquivalent: "")
@@ -1436,6 +1442,35 @@ extension FileListController: ModernFileListDelegate {
             delegate?.fileListController(self, didTriggerPreview: file)
         }
     }
+    
+    @objc private func contextCopyPath() {
+        guard let file = selectedFile else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(file.url.path, forType: .string)
+    }
+    
+    @objc private func contextNewFolder() {
+        let baseName = "New Folder"
+        var newFolderURL = currentDirectory.appendingPathComponent(baseName)
+        var counter = 1
+        
+        while FileManager.default.fileExists(atPath: newFolderURL.path) {
+            newFolderURL = currentDirectory.appendingPathComponent("\(baseName) \(counter)")
+            counter += 1
+        }
+        
+        do {
+            try FileManager.default.createDirectory(at: newFolderURL, withIntermediateDirectories: false, attributes: nil)
+            reloadCurrentDirectory()
+        } catch {
+            showFileOperationError("New Folder", source: newFolderURL, error: error)
+        }
+    }
+    
+    @objc private func contextShowInFinder() {
+        guard let file = selectedFile else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+    }
 }
 
 // MARK: - Path Bar Delegate
@@ -1459,6 +1494,7 @@ protocol FileListControllerDelegate: AnyObject {
     func fileListController(_ controller: FileListController, didToggleFlattened enabled: Bool)
     func fileListController(_ controller: FileListController, saveFlattenedSearch query: String, root: URL)
     func fileListController(_ controller: FileListController, didRequestGetInfo file: FileMetadata)
+    func fileListController(_ controller: FileListController, didSelectFile file: FileMetadata?)
 }
 
 extension FileListControllerDelegate {
@@ -1469,6 +1505,7 @@ extension FileListControllerDelegate {
     func fileListController(_ controller: FileListController, didToggleFlattened enabled: Bool) {}
     func fileListController(_ controller: FileListController, saveFlattenedSearch query: String, root: URL) {}
     func fileListController(_ controller: FileListController, didRequestGetInfo file: FileMetadata) {}
+    func fileListController(_ controller: FileListController, didSelectFile file: FileMetadata?) {}
 }
 
 // MARK: - Recents

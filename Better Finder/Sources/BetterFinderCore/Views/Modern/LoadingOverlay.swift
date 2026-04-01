@@ -4,7 +4,17 @@ class LoadingOverlay: NSView {
     
     private let blurView = NSVisualEffectView()
     private let progressIndicator = NSProgressIndicator()
-    private let label = NSTextField(labelWithString: "Loading...")
+    private let titleLabel = NSTextField(labelWithString: "Indexing...")
+    private let folderLabel = NSTextField(labelWithString: "")
+    private let progressLabel = NSTextField(labelWithString: "")
+    
+    private var folderName: String = "" {
+        didSet { folderLabel.stringValue = folderName.isEmpty ? "" : "📁 \(folderName)" }
+    }
+    
+    private var progressInfo: String = "" {
+        didSet { progressLabel.stringValue = progressInfo }
+    }
     
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -17,24 +27,33 @@ class LoadingOverlay: NSView {
         wantsLayer = true
         alphaValue = 0
         
-        // Blur background
         blurView.material = .hudWindow
         blurView.state = .active
         blurView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(blurView)
         
-        // Progress
         progressIndicator.style = .spinning
         progressIndicator.controlSize = .regular
         progressIndicator.translatesAutoresizingMaskIntoConstraints = false
         blurView.addSubview(progressIndicator)
         
-        // Label
-        label.font = DesignSystem.Typography.bodyMedium
-        label.textColor = DesignSystem.Colors.textSecondary
-        label.alignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        blurView.addSubview(label)
+        titleLabel.font = DesignSystem.Typography.bodyMedium
+        titleLabel.textColor = DesignSystem.Colors.textSecondary
+        titleLabel.alignment = .center
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        blurView.addSubview(titleLabel)
+        
+        folderLabel.font = DesignSystem.Typography.bodySmall
+        folderLabel.textColor = DesignSystem.Colors.textTertiary
+        folderLabel.alignment = .center
+        folderLabel.translatesAutoresizingMaskIntoConstraints = false
+        blurView.addSubview(folderLabel)
+        
+        progressLabel.font = DesignSystem.Typography.captionMedium
+        progressLabel.textColor = DesignSystem.Colors.textTertiary
+        progressLabel.alignment = .center
+        progressLabel.translatesAutoresizingMaskIntoConstraints = false
+        blurView.addSubview(progressLabel)
         
         NSLayoutConstraint.activate([
             blurView.topAnchor.constraint(equalTo: topAnchor),
@@ -43,23 +62,42 @@ class LoadingOverlay: NSView {
             blurView.bottomAnchor.constraint(equalTo: bottomAnchor),
             
             progressIndicator.centerXAnchor.constraint(equalTo: centerXAnchor),
-            progressIndicator.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -20),
+            progressIndicator.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -30),
             
-            label.topAnchor.constraint(equalTo: progressIndicator.bottomAnchor, constant: DesignSystem.Spacing.md),
-            label.centerXAnchor.constraint(equalTo: centerXAnchor)
+            titleLabel.topAnchor.constraint(equalTo: progressIndicator.bottomAnchor, constant: DesignSystem.Spacing.md),
+            titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            
+            folderLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: DesignSystem.Spacing.xs),
+            folderLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            folderLabel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.8),
+            
+            progressLabel.topAnchor.constraint(equalTo: folderLabel.bottomAnchor, constant: DesignSystem.Spacing.xs),
+            progressLabel.centerXAnchor.constraint(equalTo: centerXAnchor)
         ])
     }
     
-    func show() {
+    func show(folderName: String = "", progress: String = "") {
+        self.folderName = folderName
+        self.progressInfo = progress
+        
         if !isHidden && alphaValue >= 1.0 { return }
         isHidden = false
-        alphaValue = 1.0
         progressIndicator.startAnimation(nil)
+        
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            self.animator().alphaValue = 1.0
+        }
     }
     
     func hide() {
-        alphaValue = 0.0
-        isHidden = true
-        progressIndicator.stopAnimation(nil)
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            self.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            self?.isHidden = true
+            self?.progressIndicator.stopAnimation(nil)
+        })
     }
 }

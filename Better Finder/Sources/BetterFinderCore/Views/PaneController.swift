@@ -93,8 +93,8 @@ final class PaneController: NSViewController {
     }
     
     func setActive(_ active: Bool) {
-        borderView.layer?.borderWidth = active ? 1 : 0
-        borderView.layer?.borderColor = (active ? DesignSystem.Colors.separator : NSColor.clear).cgColor
+        borderView.layer?.borderWidth = active ? 2 : 0
+        borderView.layer?.borderColor = (active ? DesignSystem.Colors.primary : NSColor.clear).cgColor
     }
 
     func setFlattenedMode(_ enabled: Bool) {

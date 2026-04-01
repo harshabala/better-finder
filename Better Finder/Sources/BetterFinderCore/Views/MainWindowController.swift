@@ -1008,6 +1008,15 @@ extension MainWindowController {
         }
         getInfoController?.show(for: [file.url], relativeTo: window)
     }
+
+    func fileListController(_ controller: FileListController, didSelectFile file: FileMetadata?) {
+        if let file = file {
+            if inspectorItem.isCollapsed {
+                inspectorItem.animator().isCollapsed = false
+            }
+            inspectorController.preview(file: file)
+        }
+    }
 }
 
 // MARK: - Quick Look Panel
