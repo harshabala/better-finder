@@ -58,6 +58,8 @@ class FileListController: NSViewController {
     private var activeSearchSpanID: UUID?
     private var originalRenameURL: URL?
     private var currentInlineRenameTextField: NSTextField?
+    private var originalRenameName: String = ""
+    private var inlineRenameCancelled = false
     
     // MARK: - Navigation History
     private var backStack: [URL] = []
@@ -1330,18 +1332,41 @@ extension FileListController: ModernFileListDelegate {
         guard let cellView = fileListView.cellView(atRow: row),
               let textField = cellView.textField else { return }
         
-        let renameField = NSTextField(frame: textField.frame)
+        let renameField = EscapeCancelTextField(frame: textField.frame)
         renameField.stringValue = selectedURL.lastPathComponent
         renameField.delegate = self
         renameField.tag = 999
         
         originalRenameURL = selectedURL
+        originalRenameName = selectedURL.lastPathComponent
+        inlineRenameCancelled = false
+        
+        renameField.onEscapeKey = { [weak self] in
+            self?.cancelInlineRename()
+        }
         
         textField.isHidden = true
         cellView.addSubview(renameField)
         renameField.selectText(renameField)
         
         currentInlineRenameTextField = renameField
+    }
+    
+    private func cancelInlineRename() {
+        guard let textField = currentInlineRenameTextField else { return }
+        
+        let row = fileListView.selectedRow
+        textField.removeFromSuperview()
+        
+        if row >= 0,
+           let cellView = fileListView.cellView(atRow: row) {
+            cellView.textField?.isHidden = false
+        }
+        
+        inlineRenameCancelled = true
+        currentInlineRenameTextField = nil
+        originalRenameURL = nil
+        originalRenameName = ""
     }
     
     @objc private func contextDuplicate() {
@@ -1750,12 +1775,24 @@ extension FileListController: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     }
 }
 
+private final class EscapeCancelTextField: NSTextField {
+    var onEscapeKey: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Escape key
+            onEscapeKey?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
 extension FileListController: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ obj: Notification) {
         guard let textField = obj.object as? NSTextField, textField.tag == 999 else { return }
         
         let newName = textField.stringValue
-        let originalName = originalRenameURL?.lastPathComponent ?? ""
+        let originalName = originalRenameName
         
         textField.removeFromSuperview()
         
@@ -1766,8 +1803,16 @@ extension FileListController: NSTextFieldDelegate {
         }
         currentInlineRenameTextField = nil
         
+        if inlineRenameCancelled {
+            inlineRenameCancelled = false
+            originalRenameURL = nil
+            originalRenameName = ""
+            return
+        }
+        
         if newName == originalName || newName.isEmpty {
             originalRenameURL = nil
+            originalRenameName = ""
             return
         }
         
@@ -1775,14 +1820,51 @@ extension FileListController: NSTextFieldDelegate {
         
         let newURL = originalURL.deletingLastPathComponent().appendingPathComponent(newName)
         
+        let startTime = Date()
         do {
             try FileManager.default.moveItem(at: originalURL, to: newURL)
+            let durationMs = Date().timeIntervalSince(startTime) * 1000
+            
+            undoManager?.registerUndo(withTarget: self) { target in
+                target.performInlineRenameUndo(originalURL: newURL, newName: originalName)
+            }
+            undoManager?.setActionName("Rename")
+            
+            FileOperationHistory.shared.record(.rename(original: originalURL, renamed: newURL))
+            OperationTelemetry.shared.record(
+                type: .rename,
+                success: true,
+                durationMs: durationMs,
+                sourcePath: originalURL.path,
+                destPath: newURL.path
+            )
+            
             loadDirectory(currentDirectory)
         } catch {
+            let durationMs = Date().timeIntervalSince(startTime) * 1000
+            OperationTelemetry.shared.record(
+                type: .rename,
+                success: false,
+                durationMs: durationMs,
+                sourcePath: originalURL.path,
+                destPath: newURL.path
+            )
             AppLogger.shared.error("Rename failed: \(error)", category: .fileOperations)
         }
         
         originalRenameURL = nil
+        originalRenameName = ""
+    }
+    
+    private func performInlineRenameUndo(originalURL: URL, newName: String) {
+        let newURL = originalURL.deletingLastPathComponent().appendingPathComponent(newName)
+        do {
+            try FileManager.default.moveItem(at: originalURL, to: newURL)
+            FileOperationHistory.shared.record(.rename(original: originalURL, renamed: newURL))
+            loadDirectory(currentDirectory)
+        } catch {
+            AppLogger.shared.error("Undo rename failed: \(error)", category: .fileOperations)
+        }
     }
     
     private func isValidFilename(_ name: String) -> Bool {

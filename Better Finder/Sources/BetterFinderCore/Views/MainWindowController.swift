@@ -451,6 +451,7 @@ extension MainWindowController: NSToolbarDelegate {
             .init("navigation"),
             .init("viewMode"),
             .init("flattened"),
+            .init("groupBy"),
             .flexibleSpace,
             .init("search"),
             .init("inspector")
@@ -475,6 +476,9 @@ extension MainWindowController: NSToolbarDelegate {
             
         case "flattened":
             return createFlattenedItem()
+            
+        case "groupBy":
+            return createGroupByItem()
             
         case "search":
             return createSearchItem()
@@ -562,6 +566,23 @@ extension MainWindowController: NSToolbarDelegate {
         button.state = flattenedMode ? .on : .off
         
         item.view = button
+        return item
+    }
+    
+    private func createGroupByItem() -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: .init("groupBy"))
+        
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.addItems(withTitles: GroupOption.allCases.map { $0.rawValue })
+        popup.target = self
+        popup.action = #selector(groupByChanged(_:))
+        popup.controlSize = .small
+        
+        item.view = popup
+        item.label = "Group By"
+        item.paletteLabel = "Group By"
+        item.toolTip = "Group files by criteria"
+        
         return item
     }
     
@@ -714,6 +735,11 @@ extension MainWindowController: NSToolbarDelegate {
     
     @objc private func searchChanged(_ sender: NSSearchField) {
         paneContainer.activeFileListController()?.search(query: sender.stringValue)
+    }
+    
+    @objc private func groupByChanged(_ sender: NSPopUpButton) {
+        let option = GroupOption.allCases[sender.indexOfSelectedItem]
+        NotificationCenter.default.post(name: .groupByChanged, object: option)
     }
     
     @objc func toggleInspector(_ sender: Any?) {
