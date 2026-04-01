@@ -46,5 +46,12 @@ class StartupProfiler {
     func logMetrics() {
         let metrics = getMetrics()
         AppLogger.shared.info("Startup metrics: \(metrics.phaseDurations)", category: .app)
+        
+        for (phase, duration) in metrics.phaseDurations {
+            PerformanceTelemetry.shared.recordEvent(
+                "startup.\(phase.rawValue)",
+                durationMs: duration * 1000
+            )
+        }
     }
 }
