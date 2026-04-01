@@ -1,8 +1,8 @@
 import Foundation
 
-class SearchQueryCache {
+public class SearchQueryCache {
     
-    static let shared = SearchQueryCache()
+    public static let shared = SearchQueryCache()
     
     private var cache: [String: CachedQueryResult] = [:]
     private let maxEntries = 100
@@ -15,8 +15,8 @@ class SearchQueryCache {
     }
     
     private init() {}
-    
-    func get(query: String, directory: URL) -> [URL]? {
+
+    public func get(query: String, directory: URL) -> [URL]? {
         let key = makeKey(query: query, directory: directory)
         return queue.sync {
             guard let cached = cache[key] else { return nil }
@@ -27,8 +27,8 @@ class SearchQueryCache {
             return cached.results
         }
     }
-    
-    func set(query: String, directory: URL, results: [URL]) {
+
+    public func set(query: String, directory: URL, results: [URL]) {
         let key = makeKey(query: query, directory: directory)
         queue.async { [weak self] in
             guard let self = self else { return }
@@ -42,14 +42,14 @@ class SearchQueryCache {
             )
         }
     }
-    
-    func invalidate(directory: URL) {
+
+    public func invalidate(directory: URL) {
         queue.async { [weak self] in
             self?.cache = self?.cache.filter { !$0.key.hasPrefix(directory.path) } ?? [:]
         }
     }
-    
-    func clear() {
+
+    public func clear() {
         queue.async { [weak self] in
             self?.cache.removeAll()
         }
