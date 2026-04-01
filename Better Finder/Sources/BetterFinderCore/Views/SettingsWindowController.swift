@@ -51,6 +51,24 @@ class SettingsTabViewController: NSViewController {
         hotkeysTab.label = "Hotkeys"
         hotkeysTab.view = HotkeysSettingsView()
         tabView.addTabViewItem(hotkeysTab)
+
+        // Sidebar tab
+        let sidebarTab = NSTabViewItem(identifier: "sidebar")
+        sidebarTab.label = "Sidebar"
+        sidebarTab.view = SidebarSettingsView()
+        tabView.addTabViewItem(sidebarTab)
+
+        // Columns tab
+        let columnsTab = NSTabViewItem(identifier: "columns")
+        columnsTab.label = "Columns"
+        columnsTab.view = ColumnsSettingsView()
+        tabView.addTabViewItem(columnsTab)
+
+        // Sort tab
+        let sortTab = NSTabViewItem(identifier: "sort")
+        sortTab.label = "Sort"
+        sortTab.view = SortSettingsView()
+        tabView.addTabViewItem(sortTab)
     }
 }
 
