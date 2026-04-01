@@ -15,13 +15,15 @@ private struct TelemetryEvent: Decodable {
     let eventName: String
     let durationMs: Double?
     let status: String
-    let context: [String: String]
+    let context: [String: String]?
+    let timestamp: String?
 
     enum CodingKeys: String, CodingKey {
         case eventName = "event_name"
         case durationMs = "duration_ms"
         case status
         case context
+        case timestamp
     }
 }
 
@@ -53,15 +55,27 @@ private struct MetricSummary: Encodable {
 
 private struct InformationalMetric: Encodable {
     let name: String
+    let eventName: String
     let samples: Int
     let average: Double
-    let p05: Double
+    let p50: Double
+    let p95: Double
+    let threshold: Double
+    let unit: String
+    let pass: Bool
+    let skipped: Bool
 
     enum CodingKeys: String, CodingKey {
         case name
+        case eventName = "event_name"
         case samples
         case average
-        case p05 = "p05"
+        case p50
+        case p95
+        case threshold
+        case unit
+        case pass
+        case skipped
     }
 }
 
@@ -103,6 +117,68 @@ private let metricDefinitions: [MetricDefinition] = [
         name: "Local Search Latency",
         eventName: "search.local.results_visible",
         thresholdP95Ms: 120
+    ),
+    MetricDefinition(
+        name: "Global Search Latency",
+        eventName: "search.global.results_visible",
+        thresholdP95Ms: 250
+    )
+]
+
+private enum ThresholdDirection {
+    case upperBound  // value must be <= threshold
+    case lowerBound  // value must be >= threshold
+}
+
+private struct ResourceMetricDefinition {
+    let name: String
+    let eventName: String
+    let contextKey: String
+    let threshold: Double
+    let direction: ThresholdDirection
+    let unit: String
+}
+
+private let resourceMetricDefinitions: [ResourceMetricDefinition] = [
+    ResourceMetricDefinition(
+        name: "Scroll FPS",
+        eventName: "ui.scroll.sample",
+        contextKey: "fps",
+        threshold: 55,
+        direction: .lowerBound,
+        unit: "fps"
+    ),
+    ResourceMetricDefinition(
+        name: "Scroll FPS (frame sample)",
+        eventName: "ui.frame.sample",
+        contextKey: "fps",
+        threshold: 55,
+        direction: .lowerBound,
+        unit: "fps"
+    ),
+    ResourceMetricDefinition(
+        name: "Memory Idle",
+        eventName: "resource.memory.idle",
+        contextKey: "memory_mb",
+        threshold: 350,
+        direction: .upperBound,
+        unit: "MB"
+    ),
+    ResourceMetricDefinition(
+        name: "CPU Idle",
+        eventName: "resource.cpu.idle",
+        contextKey: "cpu_percent",
+        threshold: 3.0,
+        direction: .upperBound,
+        unit: "%"
+    ),
+    ResourceMetricDefinition(
+        name: "Indexing Throughput",
+        eventName: "indexing.run.complete",
+        contextKey: "files_per_min",
+        threshold: 40000,
+        direction: .lowerBound,
+        unit: "files/min"
     )
 ]
 
@@ -169,25 +245,34 @@ private struct BetterFinderKPICheck {
             }
         }
 
-        let frameFPSValues = events
-            .filter { $0.eventName == "ui.frame.sample" && $0.status == "ok" }
-            .compactMap { event -> Double? in
-                guard let value = event.context["fps"] else { return nil }
-                return Double(value)
+        for definition in resourceMetricDefinitions {
+            let values = events
+                .filter { $0.eventName == definition.eventName && $0.status == "ok" }
+                .compactMap { event -> Double? in
+                    guard let valueStr = event.context?[definition.contextKey] else { return nil }
+                    return Double(valueStr)
+                }
+
+            guard !values.isEmpty else {
+                failures.append("Missing metric samples for \(definition.name) (\(definition.eventName))")
+                continue
             }
 
-        let informationalMetrics: [InformationalMetric]
-        if frameFPSValues.isEmpty {
-            informationalMetrics = []
-        } else {
-            informationalMetrics = [
-                InformationalMetric(
-                    name: "UI Frame Rate",
-                    samples: frameFPSValues.count,
-                    average: percentile(0.50, values: frameFPSValues),
-                    p05: percentile(0.05, values: frameFPSValues)
+            let p50 = percentile(0.50, values: values)
+            let p95 = percentile(0.95, values: values)
+            let passed: Bool
+            switch definition.direction {
+            case .upperBound:
+                passed = p95 <= definition.threshold
+            case .lowerBound:
+                passed = p95 >= definition.threshold
+            }
+
+            if !passed {
+                failures.append(
+                    "\(definition.name) p95=\(format(p95))\(definition.unit) \(definition.direction == .upperBound ? "exceeds" : "below") threshold \(format(definition.threshold))\(definition.unit)"
                 )
-            ]
+            }
         }
 
         let overallStatus = failures.isEmpty ? "pass" : "fail"
@@ -196,7 +281,7 @@ private struct BetterFinderKPICheck {
             inputPath: inputURL.path,
             overallStatus: overallStatus,
             metrics: metricSummaries.sorted { $0.name < $1.name },
-            informationalMetrics: informationalMetrics,
+            informationalMetrics: [],
             failures: failures
         )
 
@@ -308,7 +393,7 @@ private struct BetterFinderKPICheck {
             lines.append("|---|---:|---:|---:|")
             for metric in summary.informationalMetrics {
                 lines.append(
-                    "| \(metric.name) | \(metric.samples) | \(format(metric.average)) | \(format(metric.p05)) |"
+                    "| \(metric.name) | \(metric.samples) | \(format(metric.average)) | \(format(metric.p95)) |"
                 )
             }
         }

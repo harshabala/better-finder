@@ -4,24 +4,35 @@ import CoreGraphics
 import Combine
 import AppKit
 
+public struct CompletedSpan {
+    public let id: UUID
+    public let name: String
+    public let startTime: Date
+    public let durationMs: Double
+    public let status: String
+    public let context: [String: String]
+}
+
 public class PerformanceTelemetry: ObservableObject {
     public static let shared = PerformanceTelemetry()
-    
+
     @Published public private(set) var currentFPS: Double = 60.0
     @Published public private(set) var droppedFrames: Int = 0
-    
+
     private var displayLink: CVDisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private let lock = NSLock()
     private var isRunning = false
-    
+
     private struct ActiveSpan {
         let name: String
         let startedAt: TimeInterval
+        let wallClockStart: Date
         let context: [String: String]
     }
-    
+
     private var activeSpans: [UUID: ActiveSpan] = [:]
+    private var completedSpans: [CompletedSpan] = []
     private var appLaunchSpanID: UUID?
     private let _isEnabled: Bool = true
     
@@ -139,13 +150,58 @@ public class PerformanceTelemetry: ObservableObject {
         context: [String: String] = [:],
         completionEventName: String? = nil
     ) {
+        let finishTime = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let span = activeSpans.removeValue(forKey: id)
+        if let span {
+            let durationMs = (finishTime - span.startedAt) * 1000.0
+            var mergedContext = span.context
+            for (key, value) in context {
+                mergedContext[key] = value
+            }
+            let completed = CompletedSpan(
+                id: id,
+                name: completionEventName ?? span.name,
+                startTime: span.wallClockStart,
+                durationMs: durationMs,
+                status: status,
+                context: mergedContext
+            )
+            completedSpans.append(completed)
+        }
         lock.unlock()
-        
+
         if let span {
             DebugLogger.shared.log("PerformanceTelemetry: span \(span.name) finished with status \(status)")
         }
+    }
+
+    public func flushCompletedSpans() -> [CompletedSpan] {
+        lock.lock()
+        let flushed = completedSpans
+        completedSpans.removeAll()
+        lock.unlock()
+        return flushed
+    }
+
+    public func writeJSONL(to url: URL) throws {
+        let spans = flushCompletedSpans()
+        var lines: [String] = []
+        for span in spans {
+            let dict: [String: Any] = [
+                "event_name": span.name,
+                "timestamp": ISO8601DateFormatter().string(from: span.startTime),
+                "duration_ms": span.durationMs,
+                "status": span.status,
+                "context": span.context
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: dict),
+               let line = String(data: data, encoding: .utf8) {
+                lines.append(line)
+            }
+        }
+        let content = lines.joined(separator: "\n") + "\n"
+        try content.write(to: url, atomically: true, encoding: .utf8)
     }
     
     public func cancelSpan(
@@ -162,6 +218,19 @@ public class PerformanceTelemetry: ObservableObject {
         status: String = "ok",
         context: [String: String] = [:]
     ) {
+        if let durationMs {
+            let completed = CompletedSpan(
+                id: UUID(),
+                name: eventName,
+                startTime: Date(),
+                durationMs: durationMs,
+                status: status,
+                context: context
+            )
+            lock.lock()
+            completedSpans.append(completed)
+            lock.unlock()
+        }
         DebugLogger.shared.log("PerformanceTelemetry: event \(eventName)")
     }
     
@@ -170,6 +239,7 @@ public class PerformanceTelemetry: ObservableObject {
         activeSpans[id] = ActiveSpan(
             name: name,
             startedAt: ProcessInfo.processInfo.systemUptime,
+            wallClockStart: Date(),
             context: context
         )
         return id
