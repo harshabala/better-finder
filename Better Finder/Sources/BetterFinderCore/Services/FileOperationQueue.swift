@@ -2,12 +2,12 @@ import Foundation
 import Combine
 import AppKit
 
-class FileOperationQueue: ObservableObject {
+public class FileOperationQueue: ObservableObject {
     
-    static let shared = FileOperationQueue()
+    public static let shared = FileOperationQueue()
     
-    @Published private(set) var items: [BatchOperationItem] = []
-    @Published var isRunning = false
+    @Published public private(set) var items: [BatchOperationItem] = []
+    @Published public var isRunning = false
     
     private var operationQueue = OperationQueue()
     private var cancellables = Set<AnyCancellable>()
@@ -17,26 +17,26 @@ class FileOperationQueue: ObservableObject {
         operationQueue.qualityOfService = .userInitiated
     }
     
-    func enqueue(_ operations: [BatchOperationType]) -> [UUID] {
+    public func enqueue(_ operations: [BatchOperationType]) -> [UUID] {
         let ids = operations.map { _ in UUID() }
         let items = operations.map { BatchOperationItem(type: $0) }
         self.items.append(contentsOf: items)
         return ids
     }
     
-    func enqueueSingle(_ operation: BatchOperationType) -> UUID {
+    public func enqueueSingle(_ operation: BatchOperationType) -> UUID {
         let item = BatchOperationItem(type: operation)
         self.items.append(item)
         return item.id
     }
     
-    func cancel(id: UUID) {
+    public func cancel(id: UUID) {
         if let index = items.firstIndex(where: { $0.id == id }) {
             items[index].status = .cancelled
         }
     }
     
-    func cancelAll() {
+    public func cancelAll() {
         for index in items.indices {
             if items[index].status == .pending || items[index].status == .running {
                 items[index].status = .cancelled
@@ -44,8 +44,12 @@ class FileOperationQueue: ObservableObject {
         }
         operationQueue.cancelAllOperations()
     }
-    
-    func execute(operations: [BatchOperationType], parallel: Bool = true) async -> BatchOperationResult {
+
+    public func clearItems() {
+        items.removeAll()
+    }
+
+    public func execute(operations: [BatchOperationType], parallel: Bool = true) async -> BatchOperationResult {
         isRunning = true
         defer { isRunning = false }
         
@@ -234,7 +238,7 @@ class FileOperationQueue: ObservableObject {
         )
     }
     
-    func performMove(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    public func performMove(source: URL, dest: URL) async -> BatchOperationItem.Status {
         do {
             try FileManager.default.moveItem(at: source, to: dest)
             return .completed
@@ -242,8 +246,8 @@ class FileOperationQueue: ObservableObject {
             return .failed
         }
     }
-    
-    func performCopy(source: URL, dest: URL) async -> BatchOperationItem.Status {
+
+    public func performCopy(source: URL, dest: URL) async -> BatchOperationItem.Status {
         do {
             try FileManager.default.copyItem(at: source, to: dest)
             return .completed
@@ -251,8 +255,8 @@ class FileOperationQueue: ObservableObject {
             return .failed
         }
     }
-    
-    func performTrash(url: URL) async -> BatchOperationItem.Status {
+
+    public func performTrash(url: URL) async -> BatchOperationItem.Status {
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             return .completed
@@ -260,8 +264,8 @@ class FileOperationQueue: ObservableObject {
             return .failed
         }
     }
-    
-    func performRename(url: URL, newName: String) async -> BatchOperationItem.Status {
+
+    public func performRename(url: URL, newName: String) async -> BatchOperationItem.Status {
         let newURL = url.deletingLastPathComponent().appendingPathComponent(newName)
         do {
             try FileManager.default.moveItem(at: url, to: newURL)
