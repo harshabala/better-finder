@@ -44,10 +44,8 @@ BIN_DIR="$(run_swift swift build --disable-sandbox --show-bin-path)"
 echo "[2/5] Compiling test bundles"
 run_swift swift build --disable-sandbox --build-tests
 
-echo "[3/5] Running fast deterministic test suites"
-run_swift swift test --disable-sandbox --skip-build --filter BetterFinderTests.FuzzyMatcherTests
-run_swift swift test --disable-sandbox --skip-build --filter BetterFinderTests.DesignTests
-run_swift swift test --disable-sandbox --skip-build --filter BetterFinderTests.IndexingTests
+echo "[3/5] Running all test suites"
+run_swift swift test --disable-sandbox --parallel
 
 if [[ "$SMOKE_LAUNCH" -eq 1 ]]; then
   echo "[4/5] Running launch smoke test (auto-exit after 5s)"
