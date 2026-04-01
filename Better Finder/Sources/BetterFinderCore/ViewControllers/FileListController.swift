@@ -13,6 +13,8 @@ class FileListController: NSViewController {
     private let filterLabel = NSTextField(labelWithString: "Filter")
     private let filterControl = NSSegmentedControl()
     private let saveSearchButton = NSButton()
+    private let searchFilterPanel = SearchFilterPanel()
+    private var searchFilterPanelHeightConstraint: NSLayoutConstraint?
 
     private var fileListView: (NSView & FileListViewProtocol)
     private let listContainerView = NSView()
@@ -190,6 +192,12 @@ class FileListController: NSViewController {
         saveSearchButton.toolTip = "Save Flattened Search"
         saveSearchButton.isHidden = true
         filterStack.addArrangedSubview(saveSearchButton)
+
+        // Search filter panel
+        searchFilterPanel.translatesAutoresizingMaskIntoConstraints = false
+        searchFilterPanel.delegate = self
+        searchFilterPanel.isHidden = true
+        containerView.addSubview(searchFilterPanel)
         
         // File list container
         listContainerView.translatesAutoresizingMaskIntoConstraints = false
@@ -216,9 +224,10 @@ class FileListController: NSViewController {
         
         let safeTop = containerView.safeAreaLayoutGuide.topAnchor
         filterBarHeight = filterBar.heightAnchor.constraint(equalToConstant: 0)
+        searchFilterPanelHeightConstraint = searchFilterPanel.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
-            // List view takes the top area now
-            listContainerView.topAnchor.constraint(equalTo: safeTop),
+            // List view takes the area below filter panel/search bar
+            listContainerView.topAnchor.constraint(equalTo: searchFilterPanel.bottomAnchor),
             listContainerView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             listContainerView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
             listContainerView.bottomAnchor.constraint(equalTo: pathBar.topAnchor),
@@ -240,6 +249,12 @@ class FileListController: NSViewController {
             filterBar.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             filterBar.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
             filterBarHeight!,
+
+            // Search filter panel (below filter bar)
+            searchFilterPanel.topAnchor.constraint(equalTo: filterBar.bottomAnchor),
+            searchFilterPanel.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            searchFilterPanel.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            searchFilterPanelHeightConstraint!,
 
             loadingOverlay.topAnchor.constraint(equalTo: listContainerView.topAnchor),
             loadingOverlay.leadingAnchor.constraint(equalTo: listContainerView.leadingAnchor),
@@ -575,6 +590,7 @@ class FileListController: NSViewController {
             self.activeSearchSpanID = nil
         }
         currentSearchQuery = query
+        updateSearchFilterPanelVisibility()
         
         guard !query.isEmpty else {
             if flattenedMode {
@@ -918,6 +934,12 @@ class FileListController: NSViewController {
         filterBarHeight?.constant = visible ? 30 : 0
         filterControl.selectedSegment = flattenedFilter.rawValue
         updateSaveSearchVisibility()
+    }
+
+    private func updateSearchFilterPanelVisibility() {
+        let hasSearchQuery = !currentSearchQuery.isEmpty
+        searchFilterPanel.isHidden = !hasSearchQuery
+        searchFilterPanelHeightConstraint?.constant = hasSearchQuery ? 120 : 0
     }
 
     @objc private func filterChanged(_ sender: NSSegmentedControl) {
@@ -1768,5 +1790,24 @@ extension FileListController: NSTextFieldDelegate {
         name.range(of: "[\\\\/:*?\"<>|]", options: .regularExpression) == nil &&
         name.count <= 255 &&
         name != "."
+    }
+}
+
+// MARK: - SearchFilterPanelDelegate
+extension FileListController: SearchFilterPanelDelegate {
+    func filterPanel(_ panel: SearchFilterPanel, didChangeFilters filters: SearchFilter) {
+        applySearchFilters()
+    }
+
+    private func applySearchFilters() {
+        guard !currentSearchQuery.isEmpty else {
+            fileListView.setFiles(allFiles)
+            return
+        }
+
+        let filtered = searchFilterPanel.applyFilters(to: allFiles)
+        let query = currentSearchQuery.lowercased()
+        let results = filtered.filter { $0.name.lowercased().contains(query) }
+        fileListView.setFiles(results)
     }
 }
