@@ -747,6 +747,9 @@ class FileListController: NSViewController {
     func updateViewMode(_ mode: FileListDisplayMode) {
         guard mode != displayModeInternal else { return }
         
+        let start = Date()
+        let oldMode = displayModeInternal
+        
         // Remove current view
         fileListView.removeFromSuperview()
         
@@ -772,6 +775,24 @@ class FileListController: NSViewController {
         if flattenedMode {
             fileListView.setFlattened(true, baseDirectory: currentDirectory)
         }
+        
+        let durationMs = Date().timeIntervalSince(start) * 1000
+        let modeName: String
+        switch mode {
+        case .list: modeName = "list"
+        case .grid: modeName = "grid"
+        case .columns: modeName = "columns"
+        case .tree: modeName = "tree"
+        }
+        PerformanceTelemetry.shared.recordEvent(
+            "viewMode.switch",
+            durationMs: durationMs,
+            context: [
+                "from": "\(oldMode)", 
+                "to": modeName,
+                "fileCount": "\(allFiles.count)"
+            ]
+        )
     }
 
     // MARK: - API
@@ -1163,9 +1184,21 @@ class FileListController: NSViewController {
 // MARK: - ModernFileListDelegate
 extension FileListController: ModernFileListDelegate {
     func fileListDidChangeSelection(_ fileList: FileListViewProtocol) {
+        let start = Date()
         selectedFile = fileList.selectedFile()
         prefetchAdjacentDirectories()
         delegate?.fileListController(self, didSelectFile: selectedFile)
+        
+        let durationMs = Date().timeIntervalSince(start) * 1000
+        let selectedCount = fileList.selectedFiles().count
+        PerformanceTelemetry.shared.recordEvent(
+            "selection.change",
+            durationMs: durationMs,
+            context: [
+                "selectedCount": "\(selectedCount)",
+                "path": selectedFile?.url.path ?? ""
+            ]
+        )
     }
     
     func fileList(_ fileList: FileListViewProtocol, didDoubleClickFile file: FileMetadata) {

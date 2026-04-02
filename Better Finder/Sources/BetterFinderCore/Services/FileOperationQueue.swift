@@ -269,10 +269,17 @@ public class FileOperationQueue: ObservableObject {
     }
     
     public func performMove(source: URL, dest: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
+        let start = Date()
         do {
             try FileManager.default.moveItem(at: source, to: dest)
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .move, success: true, durationMs: durationMs, sourcePath: source.path, destPath: dest.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.move", durationMs: durationMs, context: ["success": "true", "source": source.path, "dest": dest.path])
             return (.completed, nil)
         } catch {
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .move, success: false, durationMs: durationMs, sourcePath: source.path, destPath: dest.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.move", durationMs: durationMs, status: "error", context: ["success": "false", "source": source.path, "dest": dest.path])
             let error = FileOperationError.move(source: source, destination: dest, underlying: error)
             logOperationError(error)
             return (.failed, error)
@@ -280,10 +287,17 @@ public class FileOperationQueue: ObservableObject {
     }
 
     public func performCopy(source: URL, dest: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
+        let start = Date()
         do {
             try FileManager.default.copyItem(at: source, to: dest)
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .copy, success: true, durationMs: durationMs, sourcePath: source.path, destPath: dest.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.copy", durationMs: durationMs, context: ["success": "true", "source": source.path, "dest": dest.path])
             return (.completed, nil)
         } catch {
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .copy, success: false, durationMs: durationMs, sourcePath: source.path, destPath: dest.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.copy", durationMs: durationMs, status: "error", context: ["success": "false", "source": source.path, "dest": dest.path])
             let error = FileOperationError.copy(source: source, destination: dest, underlying: error)
             logOperationError(error)
             return (.failed, error)
@@ -291,10 +305,17 @@ public class FileOperationQueue: ObservableObject {
     }
 
     public func performTrash(url: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
+        let start = Date()
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .trash, success: true, durationMs: durationMs, sourcePath: url.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.trash", durationMs: durationMs, context: ["success": "true", "url": url.path])
             return (.completed, nil)
         } catch {
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .trash, success: false, durationMs: durationMs, sourcePath: url.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.trash", durationMs: durationMs, status: "error", context: ["success": "false", "url": url.path])
             let error = FileOperationError.trash(url: url, underlying: error)
             logOperationError(error)
             return (.failed, error)
@@ -303,10 +324,17 @@ public class FileOperationQueue: ObservableObject {
 
     public func performRename(url: URL, newName: String) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         let newURL = url.deletingLastPathComponent().appendingPathComponent(newName)
+        let start = Date()
         do {
             try FileManager.default.moveItem(at: url, to: newURL)
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .rename, success: true, durationMs: durationMs, sourcePath: url.path, destPath: newURL.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.rename", durationMs: durationMs, context: ["success": "true", "source": url.path, "dest": newURL.path])
             return (.completed, nil)
         } catch {
+            let durationMs = Date().timeIntervalSince(start) * 1000
+            OperationTelemetry.shared.record(type: .rename, success: false, durationMs: durationMs, sourcePath: url.path, destPath: newURL.path)
+            PerformanceTelemetry.shared.recordEvent("fileOperation.rename", durationMs: durationMs, status: "error", context: ["success": "false", "source": url.path, "dest": newURL.path])
             let error = FileOperationError.rename(url: url, newName: newName, underlying: error)
             logOperationError(error)
             return (.failed, error)
