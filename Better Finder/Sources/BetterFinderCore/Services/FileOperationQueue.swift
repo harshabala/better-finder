@@ -11,6 +11,8 @@ public class FileOperationQueue: ObservableObject {
     
     private var operationQueue = OperationQueue()
     private var cancellables = Set<AnyCancellable>()
+    private var operationErrors: [FileOperationError] = []
+    private let errorsLock = NSLock()
     
     private init() {
         operationQueue.maxConcurrentOperationCount = 3
@@ -55,6 +57,7 @@ public class FileOperationQueue: ObservableObject {
         
         let startTime = Date()
         let items = operations.map { BatchOperationItem(type: $0) }
+        operationErrors.removeAll()
         
         var successCount = 0
         var failureCount = 0
@@ -65,11 +68,18 @@ public class FileOperationQueue: ObservableObject {
                 for item in items {
                     group.addTask {
                         let result = await self.executeOperation(item)
-                        switch result {
-                        case .completed: await MainActor.run { successCount += 1 }
-                        case .failed: await MainActor.run { failureCount += 1 }
-                        case .cancelled: await MainActor.run { cancelledCount += 1 }
-                        default: break
+                        await MainActor.run {
+                            switch result.status {
+                            case .completed: successCount += 1
+                            case .failed: failureCount += 1
+                            case .cancelled: cancelledCount += 1
+                            default: break
+                            }
+                            if let error = result.error {
+                                self.errorsLock.lock()
+                                self.operationErrors.append(error)
+                                self.errorsLock.unlock()
+                            }
                         }
                     }
                 }
@@ -77,21 +87,27 @@ public class FileOperationQueue: ObservableObject {
         } else {
             for item in items {
                 let result = await executeOperation(item)
-                switch result {
+                switch result.status {
                 case .completed: successCount += 1
                 case .failed: failureCount += 1
                 case .cancelled: cancelledCount += 1
                 default: break
                 }
+                if let error = result.error {
+                    operationErrors.append(error)
+                }
             }
         }
         
         let duration = Date().timeIntervalSince(startTime)
+        let errors = operationErrors
+        operationErrors.removeAll()
         return BatchOperationResult(
             successCount: successCount,
             failureCount: failureCount,
             cancelledCount: cancelledCount,
-            duration: duration
+            duration: duration,
+            errors: errors
         )
     }
     
@@ -118,6 +134,7 @@ public class FileOperationQueue: ObservableObject {
         
         let startTime = Date()
         let items = operations.map { BatchOperationItem(type: $0) }
+        operationErrors.removeAll()
         
         var successCount = 0
         var failureCount = 0
@@ -128,11 +145,18 @@ public class FileOperationQueue: ObservableObject {
                 for item in items {
                     group.addTask {
                         let result = await self.executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
-                        switch result {
-                        case .completed: await MainActor.run { successCount += 1 }
-                        case .failed: await MainActor.run { failureCount += 1 }
-                        case .cancelled: await MainActor.run { cancelledCount += 1 }
-                        default: break
+                        await MainActor.run {
+                            switch result.status {
+                            case .completed: successCount += 1
+                            case .failed: failureCount += 1
+                            case .cancelled: cancelledCount += 1
+                            default: break
+                            }
+                            if let error = result.error {
+                                self.errorsLock.lock()
+                                self.operationErrors.append(error)
+                                self.errorsLock.unlock()
+                            }
                         }
                     }
                 }
@@ -140,25 +164,31 @@ public class FileOperationQueue: ObservableObject {
         } else {
             for item in items {
                 let result = await executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
-                switch result {
+                switch result.status {
                 case .completed: successCount += 1
                 case .failed: failureCount += 1
                 case .cancelled: cancelledCount += 1
                 default: break
                 }
+                if let error = result.error {
+                    operationErrors.append(error)
+                }
             }
         }
         
         let duration = Date().timeIntervalSince(startTime)
+        let errors = operationErrors
+        operationErrors.removeAll()
         return BatchOperationResult(
             successCount: successCount,
             failureCount: failureCount,
             cancelledCount: cancelledCount,
-            duration: duration
+            duration: duration,
+            errors: errors
         )
     }
     
-    private func executeOperation(_ item: BatchOperationItem) async -> BatchOperationItem.Status {
+    private func executeOperation(_ item: BatchOperationItem) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         switch item.type {
         case .move(let source, let dest):
             return await performMove(source: source, dest: dest)
@@ -175,14 +205,14 @@ public class FileOperationQueue: ObservableObject {
         _ resolver: FileConflictResolver,
         item: BatchOperationItem,
         parentWindow: NSWindow?
-    ) async -> BatchOperationItem.Status {
+    ) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         switch item.type {
         case .move(let source, let dest):
             if let conflict = checkForConflict(source: source, destination: dest) {
                 let resolution = await resolver.resolve(conflict: conflict, parentWindow: parentWindow)
                 switch resolution {
                 case .skip:
-                    return .cancelled
+                    return (.cancelled, nil)
                 case .replace:
                     return await performMove(source: source, dest: dest)
                 case .rename:
@@ -196,7 +226,7 @@ public class FileOperationQueue: ObservableObject {
                 let resolution = await resolver.resolve(conflict: conflict, parentWindow: parentWindow)
                 switch resolution {
                 case .skip:
-                    return .cancelled
+                    return (.cancelled, nil)
                 case .replace:
                     return await performCopy(source: source, dest: dest)
                 case .rename:
@@ -238,44 +268,52 @@ public class FileOperationQueue: ObservableObject {
         )
     }
     
-    public func performMove(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    public func performMove(source: URL, dest: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         do {
             try FileManager.default.moveItem(at: source, to: dest)
-            return .completed
+            return (.completed, nil)
         } catch {
-            return .failed
+            let error = FileOperationError.move(source: source, destination: dest, underlying: error)
+            logOperationError(error)
+            return (.failed, error)
         }
     }
 
-    public func performCopy(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    public func performCopy(source: URL, dest: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         do {
             try FileManager.default.copyItem(at: source, to: dest)
-            return .completed
+            return (.completed, nil)
         } catch {
-            return .failed
+            let error = FileOperationError.copy(source: source, destination: dest, underlying: error)
+            logOperationError(error)
+            return (.failed, error)
         }
     }
 
-    public func performTrash(url: URL) async -> BatchOperationItem.Status {
+    public func performTrash(url: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         do {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-            return .completed
+            return (.completed, nil)
         } catch {
-            return .failed
+            let error = FileOperationError.trash(url: url, underlying: error)
+            logOperationError(error)
+            return (.failed, error)
         }
     }
 
-    public func performRename(url: URL, newName: String) async -> BatchOperationItem.Status {
+    public func performRename(url: URL, newName: String) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         let newURL = url.deletingLastPathComponent().appendingPathComponent(newName)
         do {
             try FileManager.default.moveItem(at: url, to: newURL)
-            return .completed
+            return (.completed, nil)
         } catch {
-            return .failed
+            let error = FileOperationError.rename(url: url, newName: newName, underlying: error)
+            logOperationError(error)
+            return (.failed, error)
         }
     }
     
-    private func performCopyWithRename(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    private func performCopyWithRename(source: URL, dest: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         let baseName = dest.deletingPathExtension().lastPathComponent
         let ext = dest.pathExtension
         let directory = dest.deletingLastPathComponent()
@@ -297,7 +335,7 @@ public class FileOperationQueue: ObservableObject {
         return await performCopy(source: source, dest: newDest)
     }
     
-    private func performRenameWithConflict(source: URL, dest: URL) async -> BatchOperationItem.Status {
+    private func performRenameWithConflict(source: URL, dest: URL) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
         let baseName = dest.deletingPathExtension().lastPathComponent
         let ext = dest.pathExtension
         let directory = dest.deletingLastPathComponent()
@@ -317,5 +355,24 @@ public class FileOperationQueue: ObservableObject {
         } while FileManager.default.fileExists(atPath: newDest.path)
         
         return await performMove(source: source, dest: newDest)
+    }
+    
+    private func logOperationError(_ error: FileOperationError) {
+        var metadata: [String: String] = [
+            "source": error.sourceURL?.path ?? "unknown",
+            "error": error.underlyingError.localizedDescription
+        ]
+        if let dest = error.destinationURL {
+            metadata["destination"] = dest.path
+        }
+        if let hint = error.recoveryHint {
+            metadata["recoveryHint"] = hint
+        }
+        
+        AppLogger.shared.error(
+            "File operation failed",
+            category: .fileOperations,
+            metadata: metadata
+        )
     }
 }

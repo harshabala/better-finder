@@ -31,6 +31,11 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit {
+        renderer.cleanup()
+        mtkView.delegate = nil
+    }
+
     private func setupViews() {
         wantsLayer = true
         layer?.backgroundColor = DesignSystem.Colors.background.cgColor

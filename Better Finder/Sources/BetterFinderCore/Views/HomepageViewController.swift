@@ -630,5 +630,5 @@ private final class HoverRowView: NSView {
 // MARK: - Associated Keys
 
 private struct AssociatedKeys {
-    static var actionClosure = "actionClosureKey"
+    static var actionClosure: Void?
 }

@@ -115,9 +115,9 @@ final class FileOperationQueueTests: XCTestCase {
         let dest = dir.appendingPathComponent("move_dest.txt")
         try writeFile(source, bytes: 100)
 
-        let status = await queue.performMove(source: source, dest: dest)
+        let result = await queue.performMove(source: source, dest: dest)
 
-        XCTAssertEqual(status, .completed)
+        XCTAssertEqual(result.status, .completed)
         XCTAssertTrue(fm.fileExists(atPath: dest.path))
         XCTAssertFalse(fm.fileExists(atPath: source.path))
     }
@@ -128,9 +128,9 @@ final class FileOperationQueueTests: XCTestCase {
         let dest = dir.appendingPathComponent("copy_dest.txt")
         try writeFile(source, bytes: 100)
 
-        let status = await queue.performCopy(source: source, dest: dest)
+        let result = await queue.performCopy(source: source, dest: dest)
 
-        XCTAssertEqual(status, .completed)
+        XCTAssertEqual(result.status, .completed)
         XCTAssertTrue(fm.fileExists(atPath: source.path))
         XCTAssertTrue(fm.fileExists(atPath: dest.path))
     }
@@ -140,9 +140,9 @@ final class FileOperationQueueTests: XCTestCase {
         let file = dir.appendingPathComponent("rename_old.txt")
         try writeFile(file, bytes: 100)
 
-        let status = await queue.performRename(url: file, newName: "rename_new.txt")
+        let result = await queue.performRename(url: file, newName: "rename_new.txt")
 
-        XCTAssertEqual(status, .completed)
+        XCTAssertEqual(result.status, .completed)
         XCTAssertTrue(fm.fileExists(atPath: dir.appendingPathComponent("rename_new.txt").path))
     }
 }

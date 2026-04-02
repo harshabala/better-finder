@@ -19,6 +19,7 @@ class OperationWorker: ObservableObject {
     private var activeOperations: [UUID: Task<Void, Never>] = [:]
     private var cancellables = Set<AnyCancellable>()
     private var maxConcurrentOperations = 3
+    private var operationErrors: [FileOperationError] = []
     
     private static let largeFileThreshold: Int64 = 10 * 1024 * 1024
     private static let bufferSize = 1024 * 1024
@@ -142,6 +143,9 @@ class OperationWorker: ObservableObject {
             try FileManager.default.moveItem(at: source, to: dest)
             return .completed
         } catch {
+            let error = FileOperationError.move(source: source, destination: dest, underlying: error)
+            operationErrors.append(error)
+            logOperationError(error)
             return .failed
         }
     }
@@ -151,6 +155,9 @@ class OperationWorker: ObservableObject {
             try FileManager.default.copyItem(at: source, to: dest)
             return .completed
         } catch {
+            let error = FileOperationError.copy(source: source, destination: dest, underlying: error)
+            operationErrors.append(error)
+            logOperationError(error)
             return .failed
         }
     }
@@ -160,6 +167,9 @@ class OperationWorker: ObservableObject {
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             return .completed
         } catch {
+            let error = FileOperationError.trash(url: url, underlying: error)
+            operationErrors.append(error)
+            logOperationError(error)
             return .failed
         }
     }
@@ -170,8 +180,30 @@ class OperationWorker: ObservableObject {
             try FileManager.default.moveItem(at: url, to: newURL)
             return .completed
         } catch {
+            let error = FileOperationError.rename(url: url, newName: newName, underlying: error)
+            operationErrors.append(error)
+            logOperationError(error)
             return .failed
         }
+    }
+
+    private func logOperationError(_ error: FileOperationError) {
+        var metadata: [String: String] = [
+            "source": error.sourceURL?.path ?? "unknown",
+            "error": error.underlyingError.localizedDescription
+        ]
+        if let dest = error.destinationURL {
+            metadata["destination"] = dest.path
+        }
+        if let hint = error.recoveryHint {
+            metadata["recoveryHint"] = hint
+        }
+        
+        AppLogger.shared.error(
+            "File operation failed",
+            category: .fileOperations,
+            metadata: metadata
+        )
     }
     
     private func urlForOperation(_ type: BatchOperationType) -> URL? {
@@ -210,12 +242,14 @@ class OperationWorker: ObservableObject {
         currentOperation = nil
         currentFileURL = nil
         
-        let successCount = completedCount
+        let successCount = completedCount - operationErrors.count
         result = BatchOperationResult(
-            successCount: successCount,
-            failureCount: 0,
+            successCount: max(0, successCount),
+            failureCount: operationErrors.count,
             cancelledCount: 0,
-            duration: 0
+            duration: 0,
+            errors: operationErrors
         )
+        operationErrors.removeAll()
     }
 }

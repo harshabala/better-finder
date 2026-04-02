@@ -904,4 +904,16 @@ final class MetalListRenderer: NSObject, MTKViewDelegate {
         desc.magFilter = .linear
         return device.makeSamplerState(descriptor: desc)!
     }
+
+    func cleanup() {
+        thumbnailAtlas.reset()
+        files.removeAll()
+        requestedThumbnails.removeAll()
+        thumbnailInfos.removeAll()
+        pendingThumbnails.removeAll()
+        vertices.removeAll()
+        hoverSprings.removeAll()
+        selectionSprings.removeAll()
+        pulseStartTimes.removeAll()
+    }
 }

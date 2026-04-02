@@ -143,10 +143,10 @@ final class GlobalSearchBenchmarkTests: XCTestCase {
                 continue
             }
             
-            let name = fileURL.deletingPathExtension().lastPathComponent
-            let ext = fileURL.pathExtension
-            let size = Int64(resourceValues.fileSize ?? 0)
-            let mtime = resourceValues.contentModificationDate ?? Date()
+            let _ = fileURL.deletingPathExtension().lastPathComponent
+            let _ = fileURL.pathExtension
+            let _ = Int64(resourceValues.fileSize ?? 0)
+            let _ = resourceValues.contentModificationDate ?? Date()
             
             guard let metadata = try? FileMetadata(url: fileURL) else { continue }
             items.append(metadata)

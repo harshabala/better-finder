@@ -86,20 +86,15 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             name: .flattenedRootsDidChange,
             object: nil
         )
-        // Listen for window closing to clean up controllers
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
-
-        // Present error alerts from data/security layers (decoupled from managers)
         NotificationCenter.default.addObserver(self, selector: #selector(handleMetadataIndexError(_:)), name: .metadataIndexError, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleSecurityError(_:)), name: .securityManagerError, object: nil)
-
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleCutSelection),
             name: .cutSelection,
             object: nil
         )
-
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handlePasteCutFiles),
@@ -513,6 +508,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         NativeIndexer.shared.stopDaemon()
         benchmarkObservers.forEach(NotificationCenter.default.removeObserver)
         benchmarkObservers.removeAll()
+        NotificationCenter.default.removeObserver(self)
     }
 
     private func configureBenchmarkAutomationIfNeeded() {

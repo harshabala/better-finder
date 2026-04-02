@@ -30,6 +30,7 @@ class FileListController: NSViewController {
     private var collapsedGroups: Set<String> = []
     private var loadTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
+    private var batchOperationTask: Task<Void, Never>?
     private var loadSafetyWorkItem: DispatchWorkItem?
     private var overlayShowWorkItem: DispatchWorkItem?
     private var loadGeneration: UInt64 = 0
@@ -109,8 +110,15 @@ class FileListController: NSViewController {
     required init?(coder: NSCoder) { fatalError() }
     
     deinit {
+        loadTask?.cancel()
+        searchTask?.cancel()
+        batchOperationTask?.cancel()
         loadSafetyWorkItem?.cancel()
+        overlayShowWorkItem?.cancel()
+        reloadWorkItem?.cancel()
         stopWatchingDirectory()
+        cancellables.removeAll()
+        NotificationCenter.default.removeObserver(self)
     }
     
     // MARK: - Lifecycle
@@ -870,7 +878,8 @@ class FileListController: NSViewController {
     // MARK: - Batch Selection Operations
     func trashSelectedFiles() {
         guard let urls = selectedFileURLs, !urls.isEmpty else { return }
-        Task {
+        batchOperationTask?.cancel()
+        batchOperationTask = Task {
             let result = await TrashManager.shared.trashBatch(Array(urls))
             if result.successCount > 0 {
                 reloadCurrentDirectory()
@@ -886,7 +895,8 @@ class FileListController: NSViewController {
             return .move(source: url, destination: dest)
         }
 
-        Task {
+        batchOperationTask?.cancel()
+        batchOperationTask = Task {
             let result = await FileOperationQueue.shared.execute(operations: operations, parallel: true)
             if result.successCount > 0 {
                 reloadCurrentDirectory()
@@ -902,7 +912,8 @@ class FileListController: NSViewController {
             return .copy(source: url, destination: dest)
         }
 
-        Task {
+        batchOperationTask?.cancel()
+        batchOperationTask = Task {
             let result = await FileOperationQueue.shared.execute(operations: operations, parallel: true)
             if result.successCount > 0 {
                 reloadCurrentDirectory()
@@ -1391,7 +1402,8 @@ extension FileListController: ModernFileListDelegate {
         let urls = fileListView.selectedFiles().map { $0.url }
         guard !urls.isEmpty else { return }
         
-        Task {
+        batchOperationTask?.cancel()
+        batchOperationTask = Task {
             if await TrashManager.shared.moveToTrash(urls) != nil {
                 await MainActor.run {
                     self.loadDirectory(self.currentDirectory)
