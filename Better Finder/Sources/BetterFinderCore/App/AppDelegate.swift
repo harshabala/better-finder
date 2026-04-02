@@ -18,7 +18,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindowController: SettingsWindowController?
     private var hasConfiguredFileSystemEvents = false
     private let benchmarkConfiguration = BenchmarkConfiguration.current
-    private var benchmarkObservers: [NSObjectProtocol] = []
     private var thumbnailManager: ThumbnailManager?
     private var indexingManager: IndexingManager?
     private var memoryPressureHandler: MemoryPressureHandler?
@@ -74,33 +73,27 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleFavoritesChange),
-            name: .favoritesDidChange,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleFavoritesChange),
-            name: .flattenedRootsDidChange,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handleMetadataIndexError(_:)), name: .metadataIndexError, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handleSecurityError(_:)), name: .securityManagerError, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleCutSelection),
-            name: .cutSelection,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handlePasteCutFiles),
-            name: .pasteCutFiles,
-            object: nil
-        )
+        NotificationManager.shared.add(forName: .favoritesDidChange) { [weak self] _ in
+            self?.handleFavoritesChange()
+        }
+        NotificationManager.shared.add(forName: .flattenedRootsDidChange) { [weak self] _ in
+            self?.handleFavoritesChange()
+        }
+        NotificationManager.shared.add(forName: NSWindow.willCloseNotification) { [weak self] notification in
+            self?.windowWillClose(notification)
+        }
+        NotificationManager.shared.add(forName: .metadataIndexError) { [weak self] notification in
+            self?.handleMetadataIndexError(notification)
+        }
+        NotificationManager.shared.add(forName: .securityManagerError) { [weak self] notification in
+            self?.handleSecurityError(notification)
+        }
+        NotificationManager.shared.add(forName: .cutSelection) { [weak self] _ in
+            self?.handleCutSelection()
+        }
+        NotificationManager.shared.add(forName: .pasteCutFiles) { [weak self] _ in
+            self?.handlePasteCutFiles()
+        }
         
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -506,59 +499,39 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_ notification: Notification) {
         AppLogger.shared.info("Application will terminate; stopping native indexer daemon", category: .app)
         NativeIndexer.shared.stopDaemon()
-        benchmarkObservers.forEach(NotificationCenter.default.removeObserver)
-        benchmarkObservers.removeAll()
-        NotificationCenter.default.removeObserver(self)
+        NotificationManager.shared.removeAll()
     }
 
     private func configureBenchmarkAutomationIfNeeded() {
         guard let benchmarkConfiguration else { return }
 
-        benchmarkObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: .benchmarkDirectoryLoadComplete,
-                object: nil,
-                queue: .main
-            ) { [weak self] notification in
-                guard let self else { return }
-                guard let loadedPath = notification.userInfo?["path"] as? String else { return }
-                if let expectedPath = benchmarkConfiguration.initialDirectory?.path, expectedPath != loadedPath {
-                    return
-                }
-
-                if benchmarkConfiguration.scenario == .directoryLoad {
-                    NSApp.terminate(nil)
-                } else if benchmarkConfiguration.scenario == .search,
-                          let query = benchmarkConfiguration.searchQuery,
-                          !query.isEmpty {
-                    self.mainWindowControllers.first?.runAutomationSearch(query)
-                }
+        NotificationManager.shared.add(forName: .benchmarkDirectoryLoadComplete) { [weak self] notification in
+            guard let self else { return }
+            guard let loadedPath = notification.userInfo?["path"] as? String else { return }
+            if let expectedPath = benchmarkConfiguration.initialDirectory?.path, expectedPath != loadedPath {
+                return
             }
-        )
 
-        benchmarkObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: .benchmarkSearchResultsVisible,
-                object: nil,
-                queue: .main
-            ) { _ in
-                if benchmarkConfiguration.scenario == .search {
-                    NSApp.terminate(nil)
-                }
+            if benchmarkConfiguration.scenario == .directoryLoad {
+                NSApp.terminate(nil)
+            } else if benchmarkConfiguration.scenario == .search,
+                      let query = benchmarkConfiguration.searchQuery,
+                      !query.isEmpty {
+                self.mainWindowControllers.first?.runAutomationSearch(query)
             }
-        )
+        }
 
-        benchmarkObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: .benchmarkLaunchInteractive,
-                object: nil,
-                queue: .main
-            ) { _ in
-                if benchmarkConfiguration.scenario == .launch {
-                    NSApp.terminate(nil)
-                }
+        NotificationManager.shared.add(forName: .benchmarkSearchResultsVisible) { _ in
+            if benchmarkConfiguration.scenario == .search {
+                NSApp.terminate(nil)
             }
-        )
+        }
+
+        NotificationManager.shared.add(forName: .benchmarkLaunchInteractive) { _ in
+            if benchmarkConfiguration.scenario == .launch {
+                NSApp.terminate(nil)
+            }
+        }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + benchmarkConfiguration.timeoutSeconds) {
             NSApp.terminate(nil)

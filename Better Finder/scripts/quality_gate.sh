@@ -72,7 +72,8 @@ if [[ "$KPI_CHECK" -eq 1 ]]; then
   "$BIN_DIR/BetterFinderKPICheck" \
     --input "$COMBINED_EVENTS" \
     --output "$ARTIFACT_DIR/summary.json" \
-    --report "$ARTIFACT_DIR/regression-report.md"
+    --report "$ARTIFACT_DIR/regression-report.md" \
+    ${BASELINE_PATH:+--baseline "$BASELINE_PATH"}
   echo "KPI artifacts: $ARTIFACT_DIR"
 
   if [ -d "/tmp/betterfinder-dataset-medium" ]; then

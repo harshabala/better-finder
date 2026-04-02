@@ -27,6 +27,26 @@ private struct TelemetryEvent: Decodable {
     }
 }
 
+private struct BaselineEntry: Decodable {
+    let eventName: String
+    let p95Ms: Double
+
+    enum CodingKeys: String, CodingKey {
+        case eventName = "event_name"
+        case p95Ms = "p95_ms"
+    }
+}
+
+private struct BaselineData: Decodable {
+    let generatedAt: String
+    let metrics: [BaselineEntry]
+
+    enum CodingKeys: String, CodingKey {
+        case generatedAt = "generated_at"
+        case metrics
+    }
+}
+
 private struct MetricDefinition {
     let name: String
     let eventName: String
@@ -188,6 +208,8 @@ private let isoFormatter: ISO8601DateFormatter = {
     return formatter
 }()
 
+private let baselineDriftThreshold: Double = 0.10
+
 @main
 private struct BetterFinderKPICheck {
     static func main() {
@@ -204,6 +226,13 @@ private struct BetterFinderKPICheck {
         let inputURL = try requiredPath("input", in: options)
         let outputURL = try requiredPath("output", in: options)
         let reportURL = try optionalPath("report", in: options)
+        let baselineURL = try optionalPath("baseline", in: options)
+
+        let baselineData: BaselineData? = if let baselineURL {
+            try loadBaseline(from: baselineURL)
+        } else {
+            nil
+        }
 
         let events = try loadEvents(from: inputURL)
         guard !events.isEmpty else {
@@ -242,6 +271,16 @@ private struct BetterFinderKPICheck {
                 failures.append(
                     "\(definition.eventName) p95=\(format(p95))ms exceeds threshold \(format(definition.thresholdP95Ms))ms"
                 )
+            }
+
+            if let baseline = baselineData?.metrics.first(where: { $0.eventName == definition.eventName }) {
+                let driftLimit = baseline.p95Ms * (1.0 + baselineDriftThreshold)
+                if p95 > driftLimit {
+                    let driftPercent = ((p95 - baseline.p95Ms) / baseline.p95Ms) * 100
+                    failures.append(
+                        "\(definition.eventName) p95=\(format(p95))ms exceeds baseline \(format(baseline.p95Ms))ms by \(format(driftPercent))% (drift threshold: \(Int(baselineDriftThreshold * 100))%)"
+                    )
+                }
             }
         }
 
@@ -311,6 +350,12 @@ private struct BetterFinderKPICheck {
                 }
                 return try decoder.decode(TelemetryEvent.self, from: lineData)
             }
+    }
+
+    private static func loadBaseline(from url: URL) throws -> BaselineData {
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        return try decoder.decode(BaselineData.self, from: data)
     }
 
     private static func parseOptions(_ arguments: [String]) throws -> [String: String] {

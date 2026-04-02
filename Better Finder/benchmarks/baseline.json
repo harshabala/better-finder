@@ -1,0 +1,25 @@
+{
+  "generated_at": "2026-04-02T00:00:00.000Z",
+  "metrics": [
+    {
+      "event_name": "app.launch.window_interactive",
+      "p95_ms": 1800.0
+    },
+    {
+      "event_name": "directory.load.first_paint",
+      "p95_ms": 350.0
+    },
+    {
+      "event_name": "directory.load.complete",
+      "p95_ms": 1800.0
+    },
+    {
+      "event_name": "search.local.results_visible",
+      "p95_ms": 120.0
+    },
+    {
+      "event_name": "search.global.results_visible",
+      "p95_ms": 250.0
+    }
+  ]
+}

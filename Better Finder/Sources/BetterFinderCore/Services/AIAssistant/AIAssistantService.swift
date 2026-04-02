@@ -14,6 +14,12 @@ public final class AIAssistantService: @unchecked Sendable {
         self.smartTags = SmartTagService(router: router)
     }
     
+    @available(*, deprecated, message: "Use init(router:) with injected AIModelManager instead")
+    public convenience init() {
+        let manager = ServiceLocator.shared.resolve(AIModelManager.self) ?? AIModelManager.shared
+        self.init(router: manager.router)
+    }
+    
     public func ask(question: String, about urls: [URL]) async throws -> String {
         try await fileQA.answer(question: question, about: urls)
     }

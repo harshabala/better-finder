@@ -4,6 +4,7 @@ import AppKit
 
 public class FileOperationQueue: ObservableObject {
     
+    @available(*, deprecated, message: "Use dependency injection or ServiceLocator.resolve(FileOperationQueue.self) instead")
     public static let shared = FileOperationQueue()
     
     @Published public private(set) var items: [BatchOperationItem] = []
@@ -14,7 +15,7 @@ public class FileOperationQueue: ObservableObject {
     private var operationErrors: [FileOperationError] = []
     private let errorsLock = NSLock()
     
-    private init() {
+    public init() {
         operationQueue.maxConcurrentOperationCount = 3
         operationQueue.qualityOfService = .userInitiated
     }

@@ -97,9 +97,15 @@ class FileListController: NSViewController {
     weak var delegate: FileListControllerDelegate?
     var onDirectoryChanged: ((URL) -> Void)?
     
+    private let fileOperationQueue: FileOperationQueue
+    
     // MARK: - Init
-    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    init(
+        directory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        fileOperationQueue: FileOperationQueue = .shared
+    ) {
         self.currentDirectory = directory
+        self.fileOperationQueue = fileOperationQueue
         
         // Initial View Setup
         self.fileListView = FileListController.makeDefaultListView()
@@ -138,19 +144,13 @@ class FileListController: NSViewController {
             groupOption = option
         }
         
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleGroupByChanged(_:)),
-            name: .groupByChanged,
-            object: nil
-        )
+        NotificationManager.shared.add(forName: .groupByChanged) { [weak self] notification in
+            self?.handleGroupByChanged(notification)
+        }
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleToggleTreeView),
-            name: .toggleTreeView,
-            object: nil
-        )
+        NotificationManager.shared.add(forName: .toggleTreeView) { [weak self] _ in
+            self?.handleToggleTreeView()
+        }
         
         // Defer directory loading to next run loop to avoid blocking contentViewController assignment
         DispatchQueue.main.async { [weak self] in
@@ -918,7 +918,7 @@ class FileListController: NSViewController {
 
         batchOperationTask?.cancel()
         batchOperationTask = Task {
-            let result = await FileOperationQueue.shared.execute(operations: operations, parallel: true)
+            let result = await fileOperationQueue.execute(operations: operations, parallel: true)
             if result.successCount > 0 {
                 reloadCurrentDirectory()
             }
@@ -935,7 +935,7 @@ class FileListController: NSViewController {
 
         batchOperationTask?.cancel()
         batchOperationTask = Task {
-            let result = await FileOperationQueue.shared.execute(operations: operations, parallel: true)
+            let result = await fileOperationQueue.execute(operations: operations, parallel: true)
             if result.successCount > 0 {
                 reloadCurrentDirectory()
             }

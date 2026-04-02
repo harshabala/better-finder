@@ -4,7 +4,20 @@ import SQLite3
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
+enum Parameter {
+    case string(String)
+    case int(Int32)
+    case int64(Int64)
+    case double(Double)
+    case none
+}
+
+struct SQLiteError: Error {
+    let message: String
+}
+
 final class MetadataIndex {
+    @available(*, deprecated, message: "Use dependency injection or ServiceLocator.resolve(MetadataIndex.self) instead")
     static let shared = MetadataIndex()
 
     struct IndexedEntry {
@@ -26,7 +39,7 @@ final class MetadataIndex {
     private let walCheckpointInterval = 32
     private let walHardLimitBytes: UInt64 = 128 * 1024 * 1024
 
-    private init() {
+    public init() {
         queue.sync {
             openDatabase()
             createTables()
@@ -260,8 +273,6 @@ final class MetadataIndex {
         return queue.sync {
             guard db != nil else { return [] }
             var results: [FileMetadata] = []
-            var statement: OpaquePointer?
-            defer { sqlite3_finalize(statement) }
             let sql = """
             SELECT path, name, is_dir, is_hidden
             FROM files
@@ -269,16 +280,21 @@ final class MetadataIndex {
             ORDER BY name COLLATE NOCASE ASC
             LIMIT ?;
             """
-            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
-            sqlite3_bind_text(statement, 1, (likePath as NSString).utf8String, -1, sqliteTransient)
-            sqlite3_bind_text(statement, 2, (likeName as NSString).utf8String, -1, sqliteTransient)
-            sqlite3_bind_int(statement, 3, Int32(limit))
+            let statement: OpaquePointer?
+            do {
+                statement = try executeQuery(sql, parameters: [.string(likePath), .string(likeName), .int(Int32(limit))])
+            } catch {
+                AppLogger.shared.error("searchDescendants query preparation failed", category: .metadata, metadata: ["error": error.localizedDescription])
+                return []
+            }
+            defer { sqlite3_finalize(statement) }
+            guard let stmt = statement else { return [] }
 
-            while sqlite3_step(statement) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(statement, 0))
-                let name = String(cString: sqlite3_column_text(statement, 1))
-                let isDir = sqlite3_column_int(statement, 2) == 1
-                let isHidden = sqlite3_column_int(statement, 3) == 1
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let path = String(cString: sqlite3_column_text(stmt, 0))
+                let name = String(cString: sqlite3_column_text(stmt, 1))
+                let isDir = sqlite3_column_int(stmt, 2) == 1
+                let isHidden = sqlite3_column_int(stmt, 3) == 1
 
                 let url = URL(fileURLWithPath: path)
                 if let metadata = MetadataHotCache.shared.metadata(
@@ -634,6 +650,32 @@ final class MetadataIndex {
         return result
     }
 
+    private func executeQuery(_ sql: String, parameters: [Parameter]) throws -> OpaquePointer? {
+        guard let db = db else {
+            throw SQLiteError(message: "Database not initialized")
+        }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw SQLiteError(message: String(cString: sqlite3_errmsg(db)))
+        }
+        for (index, param) in parameters.enumerated() {
+            let position = Int32(index + 1)
+            switch param {
+            case .string(let value):
+                sqlite3_bind_text(statement, position, (value as NSString).utf8String, -1, sqliteTransient)
+            case .int(let value):
+                sqlite3_bind_int(statement, position, value)
+            case .int64(let value):
+                sqlite3_bind_int64(statement, position, value)
+            case .double(let value):
+                sqlite3_bind_double(statement, position, value)
+            case .none:
+                sqlite3_bind_null(statement, position)
+            }
+        }
+        return statement
+    }
+
     private func deleteChildren(parentPath: String) {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
@@ -644,18 +686,22 @@ final class MetadataIndex {
     }
 
     private func upsertDirectoryState(path: String, mtime: TimeInterval) {
-        var statement: OpaquePointer?
-        defer { sqlite3_finalize(statement) }
         let sql = """
         INSERT INTO directories (path, mtime, last_scan)
         VALUES (?, ?, ?)
         ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime, last_scan=excluded.last_scan;
         """
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return }
-        sqlite3_bind_text(statement, 1, (path as NSString).utf8String, -1, sqliteTransient)
-        sqlite3_bind_double(statement, 2, mtime)
-        sqlite3_bind_double(statement, 3, Date().timeIntervalSince1970)
-        sqlite3_step(statement)
+        do {
+            let statement = try executeQuery(sql, parameters: [
+                .string(path),
+                .double(mtime),
+                .double(Date().timeIntervalSince1970)
+            ])
+            defer { sqlite3_finalize(statement) }
+            sqlite3_step(statement)
+        } catch {
+            AppLogger.shared.error("upsertDirectoryState failed", category: .metadata, metadata: ["error": error.localizedDescription])
+        }
     }
 
     private func upsertEntries(_ items: [IndexedEntry]) {
@@ -730,8 +776,6 @@ final class MetadataIndex {
         return queue.sync {
             guard db != nil else { return [] }
             var results: [FileMetadata] = []
-            var statement: OpaquePointer?
-            defer { sqlite3_finalize(statement) }
             let sql = """
             SELECT f.path, f.name, f.extension, f.is_dir, f.is_hidden, f.size, f.mtime
             FROM files f
@@ -739,18 +783,24 @@ final class MetadataIndex {
             ORDER BY f.name COLLATE NOCASE ASC
             LIMIT ?;
             """
-            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
-            sqlite3_bind_text(statement, 1, (ftsQuery as NSString).utf8String, -1, sqliteTransient)
-            sqlite3_bind_int(statement, 2, Int32(limit))
+            let statement: OpaquePointer?
+            do {
+                statement = try executeQuery(sql, parameters: [.string(ftsQuery), .int(Int32(limit))])
+            } catch {
+                AppLogger.shared.error("FTS search query preparation failed", category: .metadata, metadata: ["error": error.localizedDescription])
+                return []
+            }
+            defer { sqlite3_finalize(statement) }
+            guard let stmt = statement else { return [] }
 
-            while sqlite3_step(statement) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(statement, 0))
-                let name = String(cString: sqlite3_column_text(statement, 1))
-                let ext = String(cString: sqlite3_column_text(statement, 2))
-                let isDir = sqlite3_column_int(statement, 3) == 1
-                let isHidden = sqlite3_column_int(statement, 4) == 1
-                let size = sqlite3_column_int64(statement, 5)
-                let mtime = sqlite3_column_double(statement, 6)
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let path = String(cString: sqlite3_column_text(stmt, 0))
+                let name = String(cString: sqlite3_column_text(stmt, 1))
+                let ext = String(cString: sqlite3_column_text(stmt, 2))
+                let isDir = sqlite3_column_int(stmt, 3) == 1
+                let isHidden = sqlite3_column_int(stmt, 4) == 1
+                let size = sqlite3_column_int64(stmt, 5)
+                let mtime = sqlite3_column_double(stmt, 6)
 
                 let url = URL(fileURLWithPath: path)
                 if let metadata = MetadataHotCache.shared.cachedMetadata(
