@@ -487,4 +487,8 @@ class HotkeysSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         hotkeyManager.resetAllToDefaults()
         tableView.reloadData()
     }
+
+    deinit {
+        stopRecording()
+    }
 }

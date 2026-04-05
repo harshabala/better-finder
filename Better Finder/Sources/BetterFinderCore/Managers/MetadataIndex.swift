@@ -9,7 +9,6 @@ enum Parameter {
     case int(Int32)
     case int64(Int64)
     case double(Double)
-    case none
 }
 
 struct SQLiteError: Error {
@@ -660,8 +659,6 @@ final class MetadataIndex {
                 sqlite3_bind_int64(statement, position, value)
             case .double(let value):
                 sqlite3_bind_double(statement, position, value)
-            case .none:
-                sqlite3_bind_null(statement, position)
             }
         }
         return statement

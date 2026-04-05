@@ -41,6 +41,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     
     public func applicationDidFinishLaunching(_ notification: Notification) {
         startupProfiler.markPhaseStart(.appInit)
+        ServiceLocator.bootstrap()
         AppLogger.shared.info("Application did finish launching", category: .app)
         SettingsManager.shared.applyTheme()
         NSWindow.allowsAutomaticWindowTabbing = true

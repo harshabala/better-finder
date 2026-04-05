@@ -37,4 +37,10 @@ final class ServiceLocator {
         defer { lock.unlock() }
         services.removeAll()
     }
+
+    static func bootstrap() {
+        shared.register(MetadataIndex.shared)
+        shared.register(FileOperationQueue.shared)
+        shared.register(AIModelManager.shared)
+    }
 }
