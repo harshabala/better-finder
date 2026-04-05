@@ -14,7 +14,7 @@ final class ColumnViewFileListView: NSView, FileListViewProtocol {
         setupViews()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupViews() {
         wantsLayer = true
@@ -228,7 +228,7 @@ final class FilePreviewViewController: NSViewController {
         super.init(nibName: nil, bundle: nil)
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     override func loadView() {
         let stack = NSStackView()
@@ -245,7 +245,7 @@ final class FilePreviewViewController: NSViewController {
         stack.addArrangedSubview(iconView)
         
         let nameLabel = NSTextField(labelWithString: file.name)
-        nameLabel.font = .systemFont(ofSize: 15, weight: .bold)
+        nameLabel.font = DesignSystem.Typography.headingSmall
         nameLabel.alignment = .center
         nameLabel.lineBreakMode = .byTruncatingMiddle
         stack.addArrangedSubview(nameLabel)
@@ -259,11 +259,11 @@ final class FilePreviewViewController: NSViewController {
             let row = NSStackView()
             row.orientation = .horizontal
             let l = NSTextField(labelWithString: label)
-            l.font = .systemFont(ofSize: 11, weight: .semibold)
-            l.textColor = .secondaryLabelColor
+            l.font = DesignSystem.Typography.labelMedium
+            l.textColor = DesignSystem.Colors.textSecondary
             l.widthAnchor.constraint(equalToConstant: 60).isActive = true
             let v = NSTextField(labelWithString: value)
-            v.font = .systemFont(ofSize: 11)
+            v.font = DesignSystem.Typography.captionMedium
             v.lineBreakMode = .byTruncatingTail
             row.addArrangedSubview(l)
             row.addArrangedSubview(v)

@@ -85,26 +85,28 @@ class PermissionsManager {
                 )
             } else {
                 let handle = try FileHandle(forReadingFrom: url)
-                _ = try handle.read(upToCount: 1)
-                do {
-                    try handle.close()
-                } catch {
-                    AppLogger.shared.debug(
-                        "Protected path probe handle close failed",
-                        category: .security,
-                        metadata: [
-                            "path": url.path,
-                            "error": error.localizedDescription
-                        ]
-                    )
+                defer {
+                    do {
+                        try handle.close()
+                    } catch {
+                        AppLogger.shared.debug(
+                            "Protected path probe handle close failed",
+                            category: .security,
+                            metadata: [
+                                "path": url.path,
+                                "error": error.localizedDescription
+                            ]
+                        )
+                    }
                 }
+                _ = try handle.read(upToCount: 1)
             }
             return .granted
         } catch {
             if isNotFoundError(error) {
                 return .notFound
             }
-            return isPermissionError(error) ? .denied : .denied
+            return .denied
         }
     }
 

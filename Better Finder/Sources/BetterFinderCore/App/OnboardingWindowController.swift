@@ -76,7 +76,7 @@ class OnboardingWindowController: NSWindowController {
         
         // Permission Section
         let permTitle = NSTextField(labelWithString: "Permission Required")
-        permTitle.font = .systemFont(ofSize: 14, weight: .bold)
+        permTitle.font = DesignSystem.Typography.bodyLarge
         
         descriptionLabel.stringValue = "Better Finder needs Full Disk Access to power its deep search engine."
         descriptionLabel.font = DesignSystem.Typography.bodyLarge
@@ -125,19 +125,19 @@ class OnboardingWindowController: NSWindowController {
     private func makeFeatureRow(icon: String, title: String, description: String) -> NSView {
         let imageView = NSImageView()
         let config = NSImage.SymbolConfiguration(pointSize: 24, weight: .regular)
-        imageView.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        imageView.image = NSImage(systemSymbolName: icon, accessibilityDescription: title)?.withSymbolConfiguration(config)
         imageView.contentTintColor = DesignSystem.Colors.primary
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.widthAnchor.constraint(equalToConstant: 30).isActive = true
         imageView.heightAnchor.constraint(equalToConstant: 30).isActive = true
         
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = .systemFont(ofSize: 13, weight: .bold)
-        titleLabel.textColor = .labelColor
+        titleLabel.font = DesignSystem.Typography.bodyMedium
+        titleLabel.textColor = DesignSystem.Colors.textPrimary
         
         let descLabel = NSTextField(labelWithString: description)
-        descLabel.font = .systemFont(ofSize: 12)
-        descLabel.textColor = .secondaryLabelColor
+        descLabel.font = DesignSystem.Typography.bodySmall
+        descLabel.textColor = DesignSystem.Colors.textSecondary
         descLabel.cell?.wraps = true
         descLabel.maximumNumberOfLines = 2
         

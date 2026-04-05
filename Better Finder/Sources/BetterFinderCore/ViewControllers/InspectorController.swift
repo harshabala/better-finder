@@ -11,10 +11,17 @@ class InspectorController: NSViewController {
 
     private var currentFile: FileMetadata?
 
+    private let effectView = NSVisualEffectView()
+
     override func loadView() {
         view = containerView
         view.wantsLayer = true
-        view.layer?.backgroundColor = DesignSystem.Colors.surfaceBase.cgColor
+
+        effectView.material = .sidebar
+        effectView.blendingMode = .behindWindow
+        effectView.state = .followsWindowActiveState
+        effectView.translatesAutoresizingMaskIntoConstraints = false
+        containerView.addSubview(effectView, positioned: .below, relativeTo: nil)
     }
 
     override func viewDidLoad() {
@@ -57,6 +64,11 @@ class InspectorController: NSViewController {
         documentView.addSubview(infoStack)
 
         NSLayoutConstraint.activate([
+            effectView.topAnchor.constraint(equalTo: containerView.topAnchor),
+            effectView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            effectView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            effectView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+
             previewView.topAnchor.constraint(equalTo: containerView.topAnchor),
             previewView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
             previewView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
@@ -157,7 +169,7 @@ class InspectorController: NSViewController {
             infoStack.addArrangedSubview(countLabel)
 
             let dirURL = file.url
-            DispatchQueue.global(qos: .userInitiated).async {
+            Task.detached(priority: .userInitiated) {
                 let fm = FileManager.default
                 var fileCount = 0
                 var folderCount = 0
@@ -170,7 +182,7 @@ class InspectorController: NSViewController {
                         }
                     }
                 }
-                DispatchQueue.main.async {
+                await MainActor.run {
                     countLabel.stringValue = "\(folderCount) folders, \(fileCount) files"
                 }
             }

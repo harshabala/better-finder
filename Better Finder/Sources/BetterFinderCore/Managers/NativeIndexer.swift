@@ -126,7 +126,13 @@ public final class NativeIndexer {
     private func metadataIndexPath() -> String {
         let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true)
-        return appDir?.appendingPathComponent("metadata-index.sqlite").path ?? "/tmp/BetterFinder/metadata-index.sqlite"
+        if let dir = appDir {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir.appendingPathComponent("metadata-index.sqlite").path
+        }
+        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("BetterFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+        return fallback.appendingPathComponent("metadata-index.sqlite").path
     }
 
     private func locateBinary() -> URL? {
@@ -164,7 +170,13 @@ public final class NativeIndexer {
     private func heartbeatFilePath() -> String {
         let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true)
-        return appDir?.appendingPathComponent("indexer.heartbeat").path ?? "/tmp/BetterFinder/indexer.heartbeat"
+        if let dir = appDir {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir.appendingPathComponent("indexer.heartbeat").path
+        }
+        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("BetterFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+        return fallback.appendingPathComponent("indexer.heartbeat").path
     }
 
     /// Check if daemon process is running and has updated heartbeat recently

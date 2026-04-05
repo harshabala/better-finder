@@ -32,9 +32,10 @@ public class OperationTelemetry {
     
     /// WARNING: Calling this method clears all accumulated events!
     /// Use only at end of benchmark/synthetic runs where you want batch metrics.
-    public func successRate() -> Double {
+    /// Returns `nil` when no events have been recorded.
+    public func successRate() -> Double? {
         let all = flush()
-        guard !all.isEmpty else { return 1.0 }
+        guard !all.isEmpty else { return nil }
         let successful = all.filter { $0.success }.count
         return Double(successful) / Double(all.count)
     }

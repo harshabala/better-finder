@@ -45,7 +45,7 @@ class ModernSidebarView: NSView {
         NotificationCenter.default.addObserver(self, selector: #selector(handleVisibilityChange), name: .sidebarVisibilityDidChange, object: nil)
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupViews() {
         wantsLayer = true
@@ -347,7 +347,7 @@ extension ModernSidebarView: NSOutlineViewDelegate {
             
             let label = view.textField ?? NSTextField(labelWithString: "")
             label.stringValue = section.title.uppercased()
-            label.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+            label.font = DesignSystem.Typography.labelMedium
             label.textColor = .secondaryLabelColor
             if view.textField == nil {
                 view.textField = label
@@ -365,12 +365,12 @@ extension ModernSidebarView: NSOutlineViewDelegate {
             view.identifier = NSUserInterfaceItemIdentifier("ItemView")
             
             let icon = view.imageView ?? NSImageView()
-            icon.image = NSImage(systemSymbolName: sidebarItem.iconName, accessibilityDescription: nil)
+            icon.image = NSImage(systemSymbolName: sidebarItem.iconName, accessibilityDescription: sidebarItem.name)
             icon.contentTintColor = .secondaryLabelColor
             
             let label = view.textField ?? NSTextField(labelWithString: "")
             label.stringValue = sidebarItem.name
-            label.font = NSFont.systemFont(ofSize: 13)
+            label.font = DesignSystem.Typography.bodyMedium
             label.textColor = .labelColor
             
             if view.textField == nil {

@@ -9,29 +9,14 @@ final class OnboardingViewController: NSViewController {
             description: "A faster, more powerful replacement for Finder with advanced features."
         ),
         OnboardingPage(
-            icon: "square.grid.2x2",
-            title: "4 View Modes",
-            description: "Switch between List, Grid, Tree, and Column views. Choose what works best for you."
-        ),
-        OnboardingPage(
             icon: "command",
             title: "Command Palette",
             description: "Press Cmd+Shift+P to open the command palette. Quick access to all features."
         ),
         OnboardingPage(
-            icon: "checklist",
-            title: "Batch Operations",
-            description: "Multi-select files with right-click to perform batch rename, move, copy, and more."
-        ),
-        OnboardingPage(
-            icon: "network",
-            title: "Network Shares",
-            description: "Discover and connect to network shares with built-in Bonjour discovery."
-        ),
-        OnboardingPage(
-            icon: "tag",
-            title: "Tags & Organization",
-            description: "Color-coded tags help you organize and find files across your entire system."
+            icon: "square.grid.2x2",
+            title: "Multiple View Modes",
+            description: "Switch between List, Grid, Tree, and Column views. Choose what works best for you."
         ),
     ]
 
@@ -41,11 +26,11 @@ final class OnboardingViewController: NSViewController {
         let view = NSView()
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-        view.layer?.cornerRadius = 16
+        view.layer?.cornerRadius = DesignSystem.Radius.xl
         view.layer?.shadowColor = NSColor.black.cgColor
-        view.layer?.shadowOpacity = 0.1
-        view.layer?.shadowOffset = CGSize(width: 0, height: 4)
-        view.layer?.shadowRadius = 12
+        view.layer?.shadowOpacity = 0.15
+        view.layer?.shadowOffset = CGSize(width: 0, height: 8)
+        view.layer?.shadowRadius = 30
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -89,6 +74,7 @@ final class OnboardingViewController: NSViewController {
     private lazy var previousButton: NSButton = {
         let button = NSButton(title: "Previous", target: self, action: #selector(previousTapped))
         button.bezelStyle = .rounded
+        button.controlSize = .regular
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()
@@ -96,6 +82,7 @@ final class OnboardingViewController: NSViewController {
     private lazy var nextButton: NSButton = {
         let button = NSButton(title: "Next", target: self, action: #selector(nextTapped))
         button.bezelStyle = .rounded
+        button.controlSize = .regular
         button.keyEquivalent = "\r"
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
@@ -104,8 +91,9 @@ final class OnboardingViewController: NSViewController {
     private lazy var skipButton: NSButton = {
         let button = NSButton(title: "Skip Tour", target: self, action: #selector(skipTapped))
         button.isBordered = false
+        button.controlSize = .regular
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11),
+            .font: DesignSystem.Typography.bodyMedium,
             .foregroundColor: DesignSystem.Colors.textTertiary
         ]
         button.attributedTitle = NSAttributedString(string: "Skip Tour", attributes: attributes)
@@ -116,6 +104,7 @@ final class OnboardingViewController: NSViewController {
     private lazy var getStartedButton: NSButton = {
         let button = NSButton(title: "Get Started", target: self, action: #selector(getStartedTapped))
         button.bezelStyle = .rounded
+        button.controlSize = .regular
         button.keyEquivalent = "\r"
         button.isHidden = true
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -181,9 +170,11 @@ final class OnboardingViewController: NSViewController {
 
             skipButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: DesignSystem.Spacing.lg),
             skipButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DesignSystem.Spacing.lg),
+            skipButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
             getStartedButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -DesignSystem.Spacing.lg),
             getStartedButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -DesignSystem.Spacing.lg),
+            getStartedButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
         ])
 
         setupDots()
@@ -213,9 +204,66 @@ final class OnboardingViewController: NSViewController {
         descriptionLabel.stringValue = page.description
 
         previousButton.isEnabled = currentPage > 0
-        nextButton.isHidden = currentPage == pages.count - 1
-        getStartedButton.isHidden = currentPage != pages.count - 1
-        skipButton.isHidden = currentPage == pages.count - 1
+
+        let isLastPage = currentPage == pages.count - 1
+        let shouldHideNext = isLastPage
+        let shouldHideGetStarted = !isLastPage
+        let shouldHideSkip = isLastPage
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            nextButton.isHidden = shouldHideNext
+            getStartedButton.isHidden = shouldHideGetStarted
+            skipButton.isHidden = shouldHideSkip
+        } else {
+            // Fade out buttons that will become hidden
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                if shouldHideNext && !nextButton.isHidden {
+                    nextButton.animator().alphaValue = 0
+                }
+                if shouldHideGetStarted && !getStartedButton.isHidden {
+                    getStartedButton.animator().alphaValue = 0
+                }
+                if shouldHideSkip && !skipButton.isHidden {
+                    skipButton.animator().alphaValue = 0
+                }
+            }, completionHandler: { [weak self] in
+                guard let self else { return }
+                // Hide faded-out buttons and restore alpha
+                if shouldHideNext {
+                    self.nextButton.isHidden = true
+                    self.nextButton.alphaValue = 1
+                }
+                if shouldHideGetStarted {
+                    self.getStartedButton.isHidden = true
+                    self.getStartedButton.alphaValue = 1
+                }
+                if shouldHideSkip {
+                    self.skipButton.isHidden = true
+                    self.skipButton.alphaValue = 1
+                }
+
+                // Fade in newly visible buttons
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.15
+                    if !shouldHideNext && self.nextButton.isHidden {
+                        self.nextButton.alphaValue = 0
+                        self.nextButton.isHidden = false
+                        self.nextButton.animator().alphaValue = 1
+                    }
+                    if !shouldHideGetStarted && self.getStartedButton.isHidden {
+                        self.getStartedButton.alphaValue = 0
+                        self.getStartedButton.isHidden = false
+                        self.getStartedButton.animator().alphaValue = 1
+                    }
+                    if !shouldHideSkip && self.skipButton.isHidden {
+                        self.skipButton.alphaValue = 0
+                        self.skipButton.isHidden = false
+                        self.skipButton.animator().alphaValue = 1
+                    }
+                })
+            })
+        }
 
         for (index, dot) in dotsStack.arrangedSubviews.enumerated() {
             dot.layer?.backgroundColor = index == currentPage ? DesignSystem.Colors.primary.cgColor : DesignSystem.Colors.textTertiary.cgColor
@@ -249,11 +297,11 @@ final class OnboardingViewController: NSViewController {
     }
 
     private func markOnboardingComplete() {
-        UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
+        UserDefaults.standard.set(true, forKey: "com.betterfinder.hasCompletedOnboarding")
     }
 
     static func shouldShowOnboarding() -> Bool {
-        return !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
+        return !UserDefaults.standard.bool(forKey: "com.betterfinder.hasCompletedOnboarding")
     }
 }
 

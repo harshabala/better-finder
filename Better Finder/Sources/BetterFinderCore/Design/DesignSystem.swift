@@ -4,7 +4,7 @@ public struct DesignSystem {
     
     // MARK: - Reduced Motion
     public static func prefersReducedMotion() -> Bool {
-        return UserDefaults.standard.bool(forKey: "NSReducedMotionPreference")
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
     
     // MARK: - Colors (System)
@@ -28,11 +28,14 @@ public struct DesignSystem {
     }
     
     // MARK: - Typography (System)
+    // Follows Apple's macOS type scale: Large Title 26/Bold, Title1 22/Regular,
+    // Title2 17/Regular, Title3 15/Semibold, Body 13/Regular
     public enum Typography {
-        public static let display: NSFont = .systemFont(ofSize: 22, weight: .bold)
-        public static let headingLarge: NSFont = .systemFont(ofSize: 18, weight: .semibold)
-        public static let headingMedium: NSFont = .systemFont(ofSize: 15, weight: .semibold)
-        
+        public static let display: NSFont = .systemFont(ofSize: 26, weight: .bold)
+        public static let headingLarge: NSFont = .systemFont(ofSize: 22, weight: .regular)
+        public static let headingMedium: NSFont = .systemFont(ofSize: 17, weight: .regular)
+        public static let headingSmall: NSFont = .systemFont(ofSize: 15, weight: .semibold)
+
         public static let bodyLarge: NSFont = .systemFont(ofSize: 14, weight: .regular)
         public static let bodyMedium: NSFont = .systemFont(ofSize: 13, weight: .regular)
         public static let bodySmall: NSFont = .systemFont(ofSize: 12, weight: .regular)

@@ -102,16 +102,7 @@ final class MetadataIndex {
     func directoryState(path: String) -> (mtime: TimeInterval, lastScan: TimeInterval)? {
         let path = IndexingPaths.normalize(path)
         return queue.sync {
-            guard db != nil else { return nil }
-            var statement: OpaquePointer?
-            defer { sqlite3_finalize(statement) }
-            let sql = "SELECT mtime, last_scan FROM directories WHERE path = ? LIMIT 1;"
-            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
-            sqlite3_bind_text(statement, 1, (path as NSString).utf8String, -1, sqliteTransient)
-            guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
-            let mtime = sqlite3_column_double(statement, 0)
-            let lastScan = sqlite3_column_double(statement, 1)
-            return (mtime, lastScan)
+            return directoryStateUnsafe(path: path)
         }
     }
 

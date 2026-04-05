@@ -40,7 +40,7 @@ class SecurityManager {
         process.arguments = [
             "create",
             "-size", "100m", // Start small, expandable
-            "-encryption", "AES-128",
+            "-encryption", "AES-256",
             "-volname", name,
             "-fs", "APFS",
             "-type", "SPARSE",
@@ -151,7 +151,7 @@ class SecurityManager {
     // MARK: - Keychain Helpers
     
     private func savePasswordToKeychain(account: String, password: String) {
-        let data = password.data(using: .utf8)!
+        guard let data = password.data(using: .utf8) else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: account,

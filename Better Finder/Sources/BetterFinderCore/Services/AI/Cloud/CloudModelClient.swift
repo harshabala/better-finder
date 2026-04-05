@@ -77,18 +77,18 @@ public final class CloudModelClient: AIModel {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        var messages: [[String: String]] = []
-        if let systemPrompt = systemPrompt, !systemPrompt.isEmpty {
-            messages.append(["role": "user", "content": systemPrompt + "\n\n" + prompt])
-        } else {
-            messages.append(["role": "user", "content": prompt])
-        }
+        let messages: [[String: String]] = [
+            ["role": "user", "content": prompt]
+        ]
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": "claude-3-5-haiku-20241022",
             "max_tokens": 1024,
             "messages": messages
         ]
+        if let systemPrompt = systemPrompt, !systemPrompt.isEmpty {
+            body["system"] = systemPrompt
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)

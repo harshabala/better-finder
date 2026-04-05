@@ -22,7 +22,7 @@ public final class GetInfoWindowController: NSWindowController {
         setupViews()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupViews() {
         guard let contentView = window?.contentView else { return }
@@ -34,7 +34,7 @@ public final class GetInfoWindowController: NSWindowController {
         
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
-        contentStack.spacing = 12
+        contentStack.spacing = DesignSystem.Spacing.md
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.documentView = contentStack
         
@@ -95,17 +95,17 @@ public final class GetInfoWindowController: NSWindowController {
         ])
         
         let nameLabel = NSTextField(labelWithString: url.lastPathComponent)
-        nameLabel.font = .boldSystemFont(ofSize: 16)
+        nameLabel.font = DesignSystem.Typography.headingMedium
         nameLabel.lineBreakMode = .byTruncatingMiddle
-        
+
         let headerStack = NSStackView(views: [iconView, nameLabel])
         headerStack.orientation = .horizontal
         headerStack.alignment = .centerY
-        headerStack.spacing = 12
+        headerStack.spacing = DesignSystem.Spacing.md
         contentStack.addArrangedSubview(headerStack)
-        
+
         addSeparator()
-        
+
         // General Info Section
         addSectionHeader("General")
         
@@ -163,12 +163,12 @@ public final class GetInfoWindowController: NSWindowController {
         ])
         
         let nameLabel = NSTextField(labelWithString: "\(urls.count) items selected")
-        nameLabel.font = .boldSystemFont(ofSize: 16)
-        
+        nameLabel.font = DesignSystem.Typography.headingMedium
+
         let headerStack = NSStackView(views: [iconView, nameLabel])
         headerStack.orientation = .horizontal
         headerStack.alignment = .centerY
-        headerStack.spacing = 12
+        headerStack.spacing = DesignSystem.Spacing.md
         contentStack.addArrangedSubview(headerStack)
         
         addSeparator()
@@ -202,25 +202,25 @@ public final class GetInfoWindowController: NSWindowController {
     
     private func addSectionHeader(_ title: String) {
         let label = NSTextField(labelWithString: title)
-        label.font = .boldSystemFont(ofSize: 12)
-        label.textColor = .secondaryLabelColor
+        label.font = DesignSystem.Typography.labelMedium
+        label.textColor = DesignSystem.Colors.textSecondary
         contentStack.addArrangedSubview(label)
     }
     
     private func addInfoRow(_ label: String, _ value: String) {
         let labelField = NSTextField(labelWithString: label)
-        labelField.font = .systemFont(ofSize: 11)
-        labelField.textColor = .secondaryLabelColor
+        labelField.font = DesignSystem.Typography.captionMedium
+        labelField.textColor = DesignSystem.Colors.textSecondary
         labelField.setContentHuggingPriority(.required, for: .horizontal)
-        
+
         let valueField = NSTextField(labelWithString: value)
-        valueField.font = .systemFont(ofSize: 11)
-        valueField.textColor = .labelColor
+        valueField.font = DesignSystem.Typography.captionMedium
+        valueField.textColor = DesignSystem.Colors.textPrimary
         valueField.lineBreakMode = .byTruncatingMiddle
-        
+
         let row = NSStackView(views: [labelField, valueField])
         row.orientation = .horizontal
-        row.spacing = 8
+        row.spacing = DesignSystem.Spacing.sm
         row.alignment = .firstBaseline
         contentStack.addArrangedSubview(row)
     }

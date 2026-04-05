@@ -70,8 +70,11 @@ final class CacheBudgetManager {
         queue.sync {
             for (index, budget) in budgets.enumerated() {
                 if budget.currentBytes > budget.maxBytes {
-                    evictFromCache(name: budget.name, overage: budget.currentBytes - budget.maxBytes)
-                    budgets[index].currentBytes = max(0, budgets[index].currentBytes - (budget.currentBytes - budget.maxBytes))
+                    let overage = budget.currentBytes - budget.maxBytes
+                    evictFromCache(name: budget.name, overage: overage)
+                    // The eviction callback is responsible for calling decrementUsage,
+                    // which updates currentBytes. Only clamp here as a safety net.
+                    budgets[index].currentBytes = max(0, budgets[index].currentBytes)
                 }
             }
         }

@@ -110,40 +110,57 @@ class TreeFileListView: NSOutlineView, FileListViewProtocol {
     
     private func buildTree(from files: [FileMetadata]) -> [TreeNode] {
         var rootNodes: [TreeNode] = []
-        var directoryMap: [URL: TreeNode] = [:]
-        
+        // Use arrays of children keyed by URL, then build TreeNode at the end.
+        var childrenMap: [URL: [URL]] = [:]
+        var fileMap: [URL: FileMetadata] = [:]
+
         let directories = files.filter { $0.isDirectory }
         let regularFiles = files.filter { !$0.isDirectory }
-        
+
         for dir in directories {
-            directoryMap[dir.url] = TreeNode(file: dir, children: [])
+            fileMap[dir.url] = dir
+            childrenMap[dir.url] = []
         }
-        
+
+        // Assign directory children to their parents
+        var rootDirURLs: [URL] = []
         for dir in directories {
             let parentURL = dir.url.deletingLastPathComponent()
-            if var parent = directoryMap[parentURL] {
-                parent.children.append(directoryMap[dir.url]!)
-                directoryMap[parentURL] = parent
+            if childrenMap[parentURL] != nil {
+                childrenMap[parentURL]!.append(dir.url)
             } else {
-                if let node = directoryMap[dir.url] {
-                    rootNodes.append(node)
-                }
+                rootDirURLs.append(dir.url)
             }
         }
-        
+
+        // Assign regular files to their parent directories
         for file in regularFiles {
+            fileMap[file.url] = file
             let parentURL = file.url.deletingLastPathComponent()
-            if var parent = directoryMap[parentURL] {
-                parent.children.append(TreeNode(file: file, children: []))
-                directoryMap[parentURL] = parent
+            if childrenMap[parentURL] != nil {
+                childrenMap[parentURL]!.append(file.url)
             }
         }
-        
-        if rootNodes.isEmpty && directoryMap.isEmpty {
+
+        // Build tree recursively from the maps
+        func buildNode(for url: URL) -> TreeNode? {
+            guard let file = fileMap[url] else { return nil }
+            let children = (childrenMap[url] ?? []).compactMap { buildNode(for: $0) }
+            return TreeNode(file: file, children: children)
+        }
+
+        rootNodes = rootDirURLs.compactMap { buildNode(for: $0) }
+
+        if rootNodes.isEmpty && fileMap.isEmpty {
             return regularFiles.map { TreeNode(file: $0, children: []) }
         }
-        
-        return rootNodes.isEmpty ? Array(directoryMap.values) : rootNodes
+
+        if rootNodes.isEmpty {
+            // All directories are roots (no parent relationship found)
+            return directories.compactMap { buildNode(for: $0.url) }
+        }
+
+        return rootNodes
     }
 }
 
@@ -183,25 +200,36 @@ extension TreeFileListView: NSOutlineViewDataSource {
 extension TreeFileListView: NSOutlineViewDelegate {
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? TreeNode else { return nil }
-        
-        let cellView = NSTableCellView()
-        
-        let imageView = NSImageView()
-        imageView.frame = NSRect(x: 4, y: 4, width: 16, height: 16)
-        imageView.image = NSWorkspace.shared.icon(forFile: node.file.url.path)
-        cellView.addSubview(imageView)
-        
-        let textField = NSTextField(labelWithString: node.file.name)
-        textField.frame = NSRect(x: 24, y: 2, width: 250, height: 20)
-        cellView.addSubview(textField)
-        
+
+        let identifier = NSUserInterfaceItemIdentifier("TreeCell")
+        let cellView: NSTableCellView
+        if let reused = outlineView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView {
+            cellView = reused
+        } else {
+            cellView = NSTableCellView()
+            cellView.identifier = identifier
+
+            let imageView = NSImageView()
+            imageView.frame = NSRect(x: 4, y: 4, width: 16, height: 16)
+            cellView.addSubview(imageView)
+            cellView.imageView = imageView
+
+            let textField = NSTextField(labelWithString: "")
+            textField.frame = NSRect(x: 24, y: 2, width: 250, height: 20)
+            cellView.addSubview(textField)
+            cellView.textField = textField
+        }
+
+        cellView.imageView?.image = NSWorkspace.shared.icon(forFile: node.file.url.path)
+        cellView.textField?.stringValue = node.file.name
+
         return cellView
     }
     
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard selectedRow >= 0 else { return }
         let item = self.item(atRow: selectedRow)
-        if let node = item as? TreeNode {
+        if item is TreeNode {
             fileListDelegate?.fileListDidChangeSelection(self)
         }
     }

@@ -78,6 +78,9 @@ class GeneralSettingsView: NSView {
     
     private let manager = SettingsManager.shared
     
+    private let scrollView = NSScrollView()
+    private let contentView = NSView()
+    
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         setupUI()
@@ -88,19 +91,81 @@ class GeneralSettingsView: NSView {
     }
     
     private func setupUI() {
-        let grid = NSGridView(views: [])
-        grid.translatesAutoresizingMaskIntoConstraints = false
-        grid.rowSpacing = 12
-        grid.columnSpacing = 12
-        addSubview(grid)
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .noBorder
+        addSubview(scrollView)
+        
+        contentView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = contentView
         
         NSLayoutConstraint.activate([
-            grid.centerXAnchor.constraint(equalTo: centerXAnchor),
-            grid.topAnchor.constraint(equalTo: topAnchor, constant: 20)
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            
+            contentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            contentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            contentView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
+            contentView.widthAnchor.constraint(equalTo: scrollView.widthAnchor)
         ])
         
-        // --- Appearance ---
-        let themeLabel = NSTextField(labelWithString: "Appearance:")
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = DesignSystem.Spacing.lg
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: DesignSystem.Spacing.lg),
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: DesignSystem.Spacing.xl),
+            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -DesignSystem.Spacing.xl),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -DesignSystem.Spacing.lg)
+        ])
+        
+        // Group 1: Appearance (Miller's Chunking - 2 items)
+        stack.addArrangedSubview(createGroupHeader("Appearance"))
+        stack.addArrangedSubview(createAppearanceGroup())
+        
+        // Group 2: File Behavior (Proximity Grouping - 3 related items)
+        stack.addArrangedSubview(createSeparator())
+        stack.addArrangedSubview(createGroupHeader("File Behavior"))
+        stack.addArrangedSubview(createFileBehaviorGroup())
+        
+        // Group 3: Performance (Proximity Grouping - 2 related items)
+        stack.addArrangedSubview(createSeparator())
+        stack.addArrangedSubview(createGroupHeader("Performance"))
+        stack.addArrangedSubview(createPerformanceGroup())
+        
+        // Group 4: Info (separated for visual hierarchy)
+        stack.addArrangedSubview(createSeparator())
+        stack.addArrangedSubview(createInfoGroup())
+    }
+    
+    private func createGroupHeader(_ title: String) -> NSTextField {
+        let label = NSTextField(labelWithString: title)
+        label.font = DesignSystem.Typography.headingSmall
+        label.textColor = DesignSystem.Colors.textPrimary
+        return label
+    }
+    
+    private func createSeparator() -> NSBox {
+        let separator = NSBox()
+        separator.boxType = .separator
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        return separator
+    }
+    
+    private func createAppearanceGroup() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = DesignSystem.Spacing.md
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        
+        let themeLabel = NSTextField(labelWithString: "Theme:")
         let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         themePopup.addItems(withTitles: SettingsManager.AppTheme.allCases.map { $0.rawValue })
         if let index = SettingsManager.AppTheme.allCases.firstIndex(of: manager.appTheme) {
@@ -108,70 +173,107 @@ class GeneralSettingsView: NSView {
         }
         themePopup.target = self
         themePopup.action = #selector(themeChanged(_:))
-        grid.addRow(with: [themeLabel, themePopup])
+        stack.addArrangedSubview(createRow(label: themeLabel, control: themePopup, minWidth: 200))
         
-        // --- Grid Icon Size ---
         let iconSizeLabel = NSTextField(labelWithString: "Grid Icon Size:")
         let iconSizeSlider = NSSlider(value: Double(manager.gridIconSize), minValue: 64, maxValue: 256, target: self, action: #selector(iconSizeChanged(_:)))
         iconSizeSlider.isContinuous = true
-        grid.addRow(with: [iconSizeLabel, iconSizeSlider])
+        let sliderRow = createRow(label: iconSizeLabel, control: iconSizeSlider, minWidth: 200)
+        stack.addArrangedSubview(sliderRow)
         
-        // --- Separator ---
-        grid.addRow(with: [NSGridCell.emptyContentView])
+        return stack
+    }
+    
+    private func createFileBehaviorGroup() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = DesignSystem.Spacing.md
+        stack.translatesAutoresizingMaskIntoConstraints = false
         
-        // --- Hidden Files ---
-        let hiddenLabel = NSTextField(labelWithString: "Show Hidden Files (also searched):")
+        let hiddenLabel = NSTextField(labelWithString: "Show Hidden Files:")
         let hiddenSwitch = NSSwitch()
         hiddenSwitch.state = manager.showHiddenFiles ? .on : .off
         hiddenSwitch.target = self
         hiddenSwitch.action = #selector(hiddenChanged(_:))
-        grid.addRow(with: [hiddenLabel, hiddenSwitch])
+        stack.addArrangedSubview(createRow(label: hiddenLabel, control: hiddenSwitch, minWidth: 200))
         
-        // --- Folder Sizes ---
-        let sizesLabel = NSTextField(labelWithString: "Calculate Folder Sizes:")
-        let sizesSwitch = NSSwitch()
-        sizesSwitch.state = manager.calculateFolderSizes ? .on : .off
-        sizesSwitch.target = self
-        sizesSwitch.action = #selector(sizesChanged(_:))
-        grid.addRow(with: [sizesLabel, sizesSwitch])
-        
-        // --- Single Click Open ---
         let singleClickLabel = NSTextField(labelWithString: "Open on Single Click:")
         let singleClickSwitch = NSSwitch()
         singleClickSwitch.state = manager.openOnSingleClick ? .on : .off
         singleClickSwitch.target = self
         singleClickSwitch.action = #selector(singleClickChanged(_:))
-        grid.addRow(with: [singleClickLabel, singleClickSwitch])
+        stack.addArrangedSubview(createRow(label: singleClickLabel, control: singleClickSwitch, minWidth: 200))
         
-        // --- Animations ---
-        let animationsLabel = NSTextField(labelWithString: "Enable Animations:")
-        let animationsSwitch = NSSwitch()
-        animationsSwitch.state = manager.animationsEnabled ? .on : .off
-        animationsSwitch.target = self
-        animationsSwitch.action = #selector(animationsChanged(_:))
-        grid.addRow(with: [animationsLabel, animationsSwitch])
-
-        // --- Metal List ---
+        let sizesLabel = NSTextField(labelWithString: "Calculate Folder Sizes:")
+        let sizesSwitch = NSSwitch()
+        sizesSwitch.state = manager.calculateFolderSizes ? .on : .off
+        sizesSwitch.target = self
+        sizesSwitch.action = #selector(sizesChanged(_:))
+        stack.addArrangedSubview(createRow(label: sizesLabel, control: sizesSwitch, minWidth: 200))
+        
+        return stack
+    }
+    
+    private func createPerformanceGroup() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = DesignSystem.Spacing.md
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        
         let metalLabel = NSTextField(labelWithString: "Use Metal List:")
         let metalSwitch = NSSwitch()
         metalSwitch.state = manager.useMetalList ? .on : .off
         metalSwitch.target = self
         metalSwitch.action = #selector(metalListChanged(_:))
-        grid.addRow(with: [metalLabel, metalSwitch])
+        stack.addArrangedSubview(createRow(label: metalLabel, control: metalSwitch, minWidth: 200))
         
-        // --- Separator ---
-        grid.addRow(with: [NSGridCell.emptyContentView])
+        let animationsLabel = NSTextField(labelWithString: "Enable Animations:")
+        let animationsSwitch = NSSwitch()
+        animationsSwitch.state = manager.animationsEnabled ? .on : .off
+        animationsSwitch.target = self
+        animationsSwitch.action = #selector(animationsChanged(_:))
+        stack.addArrangedSubview(createRow(label: animationsLabel, control: animationsSwitch, minWidth: 200))
         
-        // --- Version ---
-        let versionLabel = NSTextField(labelWithString: "Version:")
+        return stack
+    }
+    
+    private func createInfoGroup() -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = DesignSystem.Spacing.sm
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        
         let versionString = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let buildString = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        let versionValue = NSTextField(labelWithString: "v\(versionString) (\(buildString))")
-        versionValue.textColor = .secondaryLabelColor
-        grid.addRow(with: [versionLabel, versionValue])
+        let versionLabel = NSTextField(labelWithString: "Version:")
+        versionLabel.font = DesignSystem.Typography.bodyMedium
+        versionLabel.textColor = DesignSystem.Colors.textSecondary
         
-        // Align labels right
-        grid.column(at: 0).xPlacement = .trailing
+        let versionValue = NSTextField(labelWithString: "v\(versionString) (\(buildString))")
+        versionValue.font = DesignSystem.Typography.bodyMedium
+        versionValue.textColor = DesignSystem.Colors.textTertiary
+        
+        stack.addArrangedSubview(versionLabel)
+        stack.addArrangedSubview(versionValue)
+        
+        return stack
+    }
+    
+    private func createRow(label: NSTextField, control: NSView, minWidth: CGFloat) -> NSStackView {
+        label.font = DesignSystem.Typography.bodyMedium
+        label.textColor = DesignSystem.Colors.textSecondary
+        label.alignment = .right
+        
+        let row = NSStackView(views: [label, control])
+        row.orientation = .horizontal
+        row.spacing = DesignSystem.Spacing.md
+        row.alignment = .centerY
+        
+        label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        
+        return row
     }
     
     @objc func animationsChanged(_ sender: NSSwitch) {
@@ -236,6 +338,7 @@ class HotkeysSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         // Reset button
         let resetButton = NSButton(title: "Reset All to Defaults", target: self, action: #selector(resetAllHotkeys))
         resetButton.translatesAutoresizingMaskIntoConstraints = false
+        resetButton.controlSize = .regular
         addSubview(resetButton)
         
         NSLayoutConstraint.activate([
@@ -269,7 +372,7 @@ class HotkeysSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         tableView.dataSource = self
         tableView.delegate = self
         tableView.usesAlternatingRowBackgroundColors = true
-        tableView.rowHeight = 28
+        tableView.rowHeight = 32
     }
     
     // MARK: - NSTableViewDataSource
@@ -286,19 +389,19 @@ class HotkeysSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         switch tableColumn?.identifier.rawValue {
         case "action":
             let text = NSTextField(labelWithString: action.rawValue)
-            text.font = .systemFont(ofSize: 13)
+            text.font = DesignSystem.Typography.bodyMedium
             return text
-            
+
         case "shortcut":
             if row == recordingRow {
                 let text = NSTextField(labelWithString: "Press keys...")
-                text.font = .systemFont(ofSize: 13, weight: .medium)
+                text.font = DesignSystem.Typography.bodyMedium
                 text.textColor = .systemBlue
                 return text
             } else {
                 let shortcut = hotkeyManager.shortcut(for: action)
                 let text = NSTextField(labelWithString: shortcut?.displayString ?? "—")
-                text.font = .systemFont(ofSize: 13)
+                text.font = DesignSystem.Typography.bodyMedium
                 text.textColor = .secondaryLabelColor
                 return text
             }
@@ -307,7 +410,7 @@ class HotkeysSettingsView: NSView, NSTableViewDataSource, NSTableViewDelegate {
             let button = NSButton(title: row == recordingRow ? "Cancel" : "Record", target: self, action: #selector(recordButtonClicked(_:)))
             button.tag = row
             button.bezelStyle = .rounded
-            button.controlSize = .small
+            button.controlSize = .regular
             return button
             
         default:

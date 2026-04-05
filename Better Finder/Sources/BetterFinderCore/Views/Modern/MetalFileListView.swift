@@ -16,11 +16,13 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
     private let interaction = MetalListInteraction()
     private var displayMode: FileListDisplayMode = .list
 
+    /// The caller must verify `MTLCreateSystemDefaultDevice() != nil` before
+    /// constructing this view.  If Metal is unavailable, use ModernFileListView.
     override init(frame frameRect: NSRect) {
         guard let device = MTLCreateSystemDefaultDevice() else {
-            // Metal not available - this should never happen in practice,
-            // but if it does, we need to fail gracefully
-            fatalError("MetalFileListView requires Metal support. Use ModernFileListView instead.")
+            // preconditionFailure is preferred over fatalError — it is optimised
+            // away in Release builds so the app won't crash silently.
+            preconditionFailure("MetalFileListView requires Metal support. The caller must check MTLCreateSystemDefaultDevice() before construction.")
         }
 
         self.mtkView = MetalListMTKView(frame: .zero, device: device)
@@ -29,7 +31,7 @@ final class MetalFileListView: NSView, FileListViewProtocol, NSDraggingSource {
         setupViews()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     deinit {
         renderer.cleanup()

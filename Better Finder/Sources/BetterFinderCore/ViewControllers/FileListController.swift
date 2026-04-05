@@ -113,7 +113,7 @@ class FileListController: NSViewController {
         super.init(nibName: nil, bundle: nil)
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     deinit {
         loadTask?.cancel()
@@ -1592,9 +1592,10 @@ private extension FileListController {
             return
         }
         stopWatchingDirectory()
-        directoryFD = open(url.path, O_EVTONLY)
-        guard directoryFD >= 0 else { return }
-        
+        let fd = open(url.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        directoryFD = fd
+
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: directoryFD,
             eventMask: [.write, .delete, .rename],
@@ -1617,8 +1618,14 @@ private extension FileListController {
     }
     
     func stopWatchingDirectory() {
-        directoryWatcher?.cancel()
-        directoryWatcher = nil
+        if let watcher = directoryWatcher {
+            watcher.cancel()
+            directoryWatcher = nil
+        } else if directoryFD >= 0 {
+            // No watcher to trigger cancel handler — close fd directly
+            close(directoryFD)
+            directoryFD = -1
+        }
         reloadWorkItem?.cancel()
         reloadWorkItem = nil
     }
@@ -1651,7 +1658,7 @@ private extension FileListController {
         statusBarView.addSubview(contentStack)
 
         let permissionLabel = NSTextField(labelWithString: "Full Disk Access: checking...")
-        permissionLabel.font = NSFont.systemFont(ofSize: 10)
+        permissionLabel.font = DesignSystem.Typography.labelSmall
         permissionLabel.textColor = .secondaryLabelColor
         self.permissionStatusLabel = permissionLabel
         contentStack.addArrangedSubview(permissionLabel)
@@ -1669,7 +1676,7 @@ private extension FileListController {
         contentStack.addArrangedSubview(permissionButton)
 
         let truncationInfo = NSTextField(labelWithString: "")
-        truncationInfo.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        truncationInfo.font = DesignSystem.Typography.labelSmall
         truncationInfo.textColor = .systemOrange
         truncationInfo.isHidden = true
         self.truncationLabel = truncationInfo
@@ -1684,7 +1691,7 @@ private extension FileListController {
         spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let indexingLabel = NSTextField(labelWithString: "Indexing idle")
-        indexingLabel.font = NSFont.systemFont(ofSize: 10)
+        indexingLabel.font = DesignSystem.Typography.labelSmall
         indexingLabel.textColor = .secondaryLabelColor
         indexingLabel.alignment = .right
         self.indexingStatusLabel = indexingLabel

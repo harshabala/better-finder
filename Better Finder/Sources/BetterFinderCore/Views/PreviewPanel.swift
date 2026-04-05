@@ -19,8 +19,14 @@ class PreviewPanel: NSView {
         setup()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
-    
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    deinit {
+        currentPlayer?.pause()
+        currentPlayer = nil
+        playerView.player = nil
+    }
+
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -43,13 +49,13 @@ class PreviewPanel: NSView {
         
         // Labels
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = .boldSystemFont(ofSize: 16)
+        titleLabel.font = DesignSystem.Typography.headingMedium
         titleLabel.alignment = .center
         addSubview(titleLabel)
         
         detailLabel.translatesAutoresizingMaskIntoConstraints = false
-        detailLabel.font = .systemFont(ofSize: 12)
-        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.font = DesignSystem.Typography.bodySmall
+        detailLabel.textColor = DesignSystem.Colors.textSecondary
         detailLabel.alignment = .center
         addSubview(detailLabel)
         
@@ -107,29 +113,64 @@ class PreviewPanel: NSView {
         
         if extensionsForAV.contains(ext) {
             // SHOW AV PLAYER
-            qlView.isHidden = true
-            qlView.previewItem = nil // Unload QL
-            
-            playerView.isHidden = false
-            
             // Stop previous
             currentPlayer?.pause()
             currentPlayer = nil
-            
+
             let player = AVPlayer(url: item.url)
             player.pause() // ENSURE PAUSED at start
             playerView.player = player
             currentPlayer = player
-            
+
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                qlView.isHidden = true
+                qlView.previewItem = nil
+                playerView.isHidden = false
+            } else {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.15
+                    qlView.animator().alphaValue = 0
+                }, completionHandler: { [weak self] in
+                    guard let self else { return }
+                    self.qlView.isHidden = true
+                    self.qlView.alphaValue = 1
+                    self.qlView.previewItem = nil
+                    self.playerView.alphaValue = 0
+                    self.playerView.isHidden = false
+                    NSAnimationContext.runAnimationGroup({ context in
+                        context.duration = 0.15
+                        self.playerView.animator().alphaValue = 1
+                    })
+                })
+            }
+
         } else {
             // SHOW QUICK LOOK
-            playerView.isHidden = true
             currentPlayer?.pause()
             currentPlayer = nil
             playerView.player = nil
-            
-            qlView.isHidden = false
+
             qlView.previewItem = item.url as QLPreviewItem
+
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                playerView.isHidden = true
+                qlView.isHidden = false
+            } else {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.15
+                    playerView.animator().alphaValue = 0
+                }, completionHandler: { [weak self] in
+                    guard let self else { return }
+                    self.playerView.isHidden = true
+                    self.playerView.alphaValue = 1
+                    self.qlView.alphaValue = 0
+                    self.qlView.isHidden = false
+                    NSAnimationContext.runAnimationGroup({ context in
+                        context.duration = 0.15
+                        self.qlView.animator().alphaValue = 1
+                    })
+                })
+            }
         }
     }
 }

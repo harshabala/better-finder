@@ -84,7 +84,7 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         super.init(window: nil)
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupSplitView() {
         splitViewController.splitView.isVertical = true
@@ -743,11 +743,19 @@ extension MainWindowController: NSToolbarDelegate {
     }
     
     @objc func toggleInspector(_ sender: Any?) {
-        inspectorItem.animator().isCollapsed.toggle()
+        if DesignSystem.prefersReducedMotion() {
+            inspectorItem.isCollapsed.toggle()
+        } else {
+            inspectorItem.animator().isCollapsed.toggle()
+        }
     }
-    
+
     @objc func toggleSidebar(_ sender: Any?) {
-        sidebarItem.animator().isCollapsed.toggle()
+        if DesignSystem.prefersReducedMotion() {
+            sidebarItem.isCollapsed.toggle()
+        } else {
+            sidebarItem.animator().isCollapsed.toggle()
+        }
     }
     
     @objc func focusSearch(_ sender: Any?) {
@@ -1012,7 +1020,11 @@ extension MainWindowController {
     func fileListController(_ controller: FileListController, didSelectFile file: FileMetadata?) {
         if let file = file {
             if inspectorItem.isCollapsed {
-                inspectorItem.animator().isCollapsed = false
+                if DesignSystem.prefersReducedMotion() {
+                    inspectorItem.isCollapsed = false
+                } else {
+                    inspectorItem.animator().isCollapsed = false
+                }
             }
             inspectorController.preview(file: file)
         }

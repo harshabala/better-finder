@@ -104,7 +104,7 @@ final class SearchFilterPanel: NSView {
 
     private func setupViews() {
         wantsLayer = true
-        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        layer?.backgroundColor = DesignSystem.Colors.background.cgColor
 
         setupHeader()
         setupFilterSections()
@@ -119,8 +119,8 @@ final class SearchFilterPanel: NSView {
         headerView.wantsLayer = true
         addSubview(headerView)
 
-        titleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-        titleLabel.textColor = .labelColor
+        titleLabel.font = DesignSystem.Typography.bodySmall
+        titleLabel.textColor = DesignSystem.Colors.textPrimary
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         headerView.addSubview(titleLabel)
 
@@ -132,9 +132,9 @@ final class SearchFilterPanel: NSView {
         toggleButton.translatesAutoresizingMaskIntoConstraints = false
         headerView.addSubview(toggleButton)
 
-        filterCountBadge.font = .systemFont(ofSize: 10, weight: .medium)
+        filterCountBadge.font = DesignSystem.Typography.labelSmall
         filterCountBadge.textColor = .white
-        filterCountBadge.backgroundColor = .systemBlue
+        filterCountBadge.backgroundColor = DesignSystem.Colors.primary
         filterCountBadge.isBordered = false
         filterCountBadge.isEditable = false
         filterCountBadge.drawsBackground = true
@@ -148,8 +148,8 @@ final class SearchFilterPanel: NSView {
         let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearFilters))
         clearButton.bezelStyle = .inline
         clearButton.isBordered = false
-        clearButton.font = .systemFont(ofSize: 11)
-        clearButton.contentTintColor = .systemBlue
+        clearButton.font = DesignSystem.Typography.captionMedium
+        clearButton.contentTintColor = DesignSystem.Colors.primary
         clearButton.translatesAutoresizingMaskIntoConstraints = false
         clearButton.target = self
         clearButton.action = #selector(clearFilters)
@@ -217,8 +217,8 @@ final class SearchFilterPanel: NSView {
         stack.spacing = 6
 
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.font = DesignSystem.Typography.labelMedium
+        titleLabel.textColor = DesignSystem.Colors.textSecondary
         stack.addArrangedSubview(titleLabel)
 
         let buttonsStack = NSStackView()
@@ -306,6 +306,7 @@ final class SearchFilterPanel: NSView {
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
+            context.timingFunction = isExpanded ? CAMediaTimingFunction(name: .easeOut) : CAMediaTimingFunction(name: .easeIn)
             context.allowsImplicitAnimation = true
             heightConstraint?.constant = isExpanded ? expandedHeight : collapseHeight
             containerView.subviews.first?.isHidden = !isExpanded
@@ -357,8 +358,15 @@ final class SearchFilterPanel: NSView {
         return true
     }
 
+    // Bit layout:  bits 0–4  = file type filters (0x1F)
+    //              bits 5–8  = date filters      (0x1E0)
+    //              bits 9–13 = size filters       (0x3E00)
+    private static let fileTypeMask = 0x1F
+    private static let dateMask     = 0x1E0
+    private static let sizeMask     = 0x3E00
+
     private func matchesFileType(_ file: FileMetadata) -> Bool? {
-        let fileTypeFilters = currentFilters.rawValue & 0x1F
+        let fileTypeFilters = currentFilters.rawValue & Self.fileTypeMask
         guard fileTypeFilters != 0 else { return nil }
 
         let ext = file.url.pathExtension.lowercased()
@@ -373,7 +381,7 @@ final class SearchFilterPanel: NSView {
     }
 
     private func matchesDate(_ file: FileMetadata) -> Bool? {
-        let dateFilters = currentFilters.rawValue & 0x1E0
+        let dateFilters = currentFilters.rawValue & Self.dateMask
         guard dateFilters != 0 else { return nil }
 
         let now = Date()
@@ -400,7 +408,7 @@ final class SearchFilterPanel: NSView {
     }
 
     private func matchesSize(_ file: FileMetadata) -> Bool? {
-        let sizeFilters = currentFilters.rawValue & 0x3E00
+        let sizeFilters = currentFilters.rawValue & Self.sizeMask
         guard sizeFilters != 0 else { return nil }
 
         let sizeKB = Double(file.size) / 1024

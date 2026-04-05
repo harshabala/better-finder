@@ -43,6 +43,10 @@ class BatchOperationPanelController: NSWindowController {
     }
     
     required init?(coder: NSCoder) { fatalError("init(coder:) not implemented") }
+
+    deinit {
+        cancellables.removeAll()
+    }
     
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
@@ -52,13 +56,13 @@ class BatchOperationPanelController: NSWindowController {
         contentView.addSubview(operationIconView)
         
         descriptionLabel.translatesAutoresizingMaskIntoConstraints = false
-        descriptionLabel.font = .boldSystemFont(ofSize: 13)
+        descriptionLabel.font = DesignSystem.Typography.bodyMedium
         descriptionLabel.textColor = .labelColor
         descriptionLabel.lineBreakMode = .byTruncatingTail
         contentView.addSubview(descriptionLabel)
         
         currentFileLabel.translatesAutoresizingMaskIntoConstraints = false
-        currentFileLabel.font = .systemFont(ofSize: 11)
+        currentFileLabel.font = DesignSystem.Typography.captionMedium
         currentFileLabel.textColor = .secondaryLabelColor
         currentFileLabel.lineBreakMode = .byTruncatingMiddle
         contentView.addSubview(currentFileLabel)
@@ -71,12 +75,12 @@ class BatchOperationPanelController: NSWindowController {
         contentView.addSubview(progressBar)
         
         countLabel.translatesAutoresizingMaskIntoConstraints = false
-        countLabel.font = .systemFont(ofSize: 11)
+        countLabel.font = DesignSystem.Typography.captionMedium
         countLabel.textColor = .secondaryLabelColor
         contentView.addSubview(countLabel)
         
         timeRemainingLabel.translatesAutoresizingMaskIntoConstraints = false
-        timeRemainingLabel.font = .systemFont(ofSize: 11)
+        timeRemainingLabel.font = DesignSystem.Typography.captionMedium
         timeRemainingLabel.textColor = .tertiaryLabelColor
         timeRemainingLabel.alignment = .right
         contentView.addSubview(timeRemainingLabel)
@@ -98,7 +102,7 @@ class BatchOperationPanelController: NSWindowController {
         contentView.addSubview(completionView)
         
         summaryLabel.translatesAutoresizingMaskIntoConstraints = false
-        summaryLabel.font = .systemFont(ofSize: 13)
+        summaryLabel.font = DesignSystem.Typography.bodyMedium
         summaryLabel.alignment = .center
         summaryLabel.lineBreakMode = .byWordWrapping
         summaryLabel.maximumNumberOfLines = 3
@@ -272,7 +276,16 @@ class BatchOperationPanelController: NSWindowController {
     }
     
     private func showCompletion(_ result: BatchOperationResult) {
-        completionView.isHidden = false
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            completionView.isHidden = false
+        } else {
+            completionView.alphaValue = 0
+            completionView.isHidden = false
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.2
+                completionView.animator().alphaValue = 1
+            })
+        }
         descriptionLabel.stringValue = "Operation Complete"
         
         let durationMinutes = Int(result.duration) / 60
@@ -288,7 +301,18 @@ class BatchOperationPanelController: NSWindowController {
     }
     
     private func hideCompletion() {
-        completionView.isHidden = true
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            completionView.isHidden = true
+            completionView.alphaValue = 1
+        } else {
+            NSAnimationContext.runAnimationGroup({ [weak self] context in
+                context.duration = 0.2
+                self?.completionView.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                self?.completionView.isHidden = true
+                self?.completionView.alphaValue = 1
+            })
+        }
         startTime = Date()
     }
     

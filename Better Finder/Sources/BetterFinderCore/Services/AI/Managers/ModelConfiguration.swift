@@ -20,18 +20,28 @@ public final class ModelConfiguration: @unchecked Sendable {
     }
     
     public func save() {
-        if let data = try? JSONEncoder().encode(preference.rawValue) {
-            UserDefaults.standard.set(data, forKey: "aiModelPreference")
+        UserDefaults.standard.set(preference.rawValue, forKey: "aiModelPreference")
+        UserDefaults.standard.set(preferCloudForQuality, forKey: "aiPreferCloudForQuality")
+        UserDefaults.standard.set(localModelPath, forKey: "aiLocalModelPath")
+        // API keys are stored via SecureKeyManager — not UserDefaults
+        if let key = openAIKey {
+            try? SecureKeyManager.shared.saveKey(key, for: "openai")
+        }
+        if let key = claudeKey {
+            try? SecureKeyManager.shared.saveKey(key, for: "claude")
         }
     }
-    
+
     public static func load() -> ModelConfiguration {
         let config = ModelConfiguration()
-        if let data = UserDefaults.standard.data(forKey: "aiModelPreference"),
-           let raw = try? JSONDecoder().decode(String.self, from: data),
+        if let raw = UserDefaults.standard.string(forKey: "aiModelPreference"),
            let pref = Preference(rawValue: raw) {
             config.preference = pref
         }
+        config.preferCloudForQuality = UserDefaults.standard.object(forKey: "aiPreferCloudForQuality") as? Bool ?? true
+        config.localModelPath = UserDefaults.standard.string(forKey: "aiLocalModelPath")
+        config.openAIKey = SecureKeyManager.shared.getKey(for: "openai")
+        config.claudeKey = SecureKeyManager.shared.getKey(for: "claude")
         return config
     }
 }

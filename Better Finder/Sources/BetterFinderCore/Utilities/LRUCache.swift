@@ -2,6 +2,7 @@ import Foundation
 
 final class LRUCache<Key: Hashable, Value> {
     private var cache: [Key: Value] = [:]
+    private var costs: [Key: Int] = [:]
     private var order: [Key] = []
     private let maxEntries: Int
     private let maxBytes: Int?
@@ -30,21 +31,38 @@ final class LRUCache<Key: Hashable, Value> {
                 if let index = order.firstIndex(of: key) {
                     order.remove(at: index)
                 }
+                currentBytes -= costs[key] ?? 0
             } else {
                 while order.count >= maxEntries {
                     if let oldest = order.first {
+                        currentBytes -= costs[oldest] ?? 0
+                        costs.removeValue(forKey: oldest)
                         cache.removeValue(forKey: oldest)
                         order.removeFirst()
                     }
                 }
+                if let maxBytes, currentBytes + cost > maxBytes {
+                    while !order.isEmpty && currentBytes + cost > maxBytes {
+                        if let oldest = order.first {
+                            currentBytes -= costs[oldest] ?? 0
+                            costs.removeValue(forKey: oldest)
+                            cache.removeValue(forKey: oldest)
+                            order.removeFirst()
+                        }
+                    }
+                }
             }
             cache[key] = value
+            costs[key] = cost
+            currentBytes += cost
             order.append(key)
         }
     }
 
     func remove(_ key: Key) {
         queue.sync {
+            currentBytes -= costs[key] ?? 0
+            costs.removeValue(forKey: key)
             cache.removeValue(forKey: key)
             if let index = order.firstIndex(of: key) {
                 order.remove(at: index)
@@ -55,6 +73,7 @@ final class LRUCache<Key: Hashable, Value> {
     func removeAll() {
         queue.sync {
             cache.removeAll()
+            costs.removeAll()
             order.removeAll()
             currentBytes = 0
         }
@@ -65,6 +84,8 @@ final class LRUCache<Key: Hashable, Value> {
             var removed = 0
             while removed < count && !order.isEmpty {
                 if let oldest = order.first {
+                    currentBytes -= costs[oldest] ?? 0
+                    costs.removeValue(forKey: oldest)
                     cache.removeValue(forKey: oldest)
                     order.removeFirst()
                     removed += 1

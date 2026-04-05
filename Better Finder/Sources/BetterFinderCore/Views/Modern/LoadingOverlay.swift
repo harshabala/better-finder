@@ -21,7 +21,7 @@ class LoadingOverlay: NSView {
         setupViews()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupViews() {
         wantsLayer = true
@@ -79,21 +79,34 @@ class LoadingOverlay: NSView {
     func show(folderName: String = "", progress: String = "") {
         self.folderName = folderName
         self.progressInfo = progress
-        
+
         if !isHidden && alphaValue >= 1.0 { return }
         isHidden = false
         progressIndicator.startAnimation(nil)
-        
+
+        if DesignSystem.prefersReducedMotion() {
+            alphaValue = 1.0
+            return
+        }
+
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            context.duration = 0.0
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             self.animator().alphaValue = 1.0
         }
     }
     
     func hide() {
+        if DesignSystem.prefersReducedMotion() {
+            alphaValue = 0.0
+            isHidden = true
+            progressIndicator.stopAnimation(nil)
+            return
+        }
+
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             self.animator().alphaValue = 0.0
         }, completionHandler: { [weak self] in
             self?.isHidden = true

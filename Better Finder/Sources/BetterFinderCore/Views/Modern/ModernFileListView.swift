@@ -39,7 +39,7 @@ final class ModernFileListView: NSView {
         setupViews()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     deinit {
         layoutDebounceItem?.cancel()
@@ -145,8 +145,32 @@ final class ModernFileListView: NSView {
     }
 
     private func updateViewVisibility() {
-        listScrollView.isHidden = (displayMode != .list)
-        gridScrollView.isHidden = (displayMode != .grid)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            listScrollView.isHidden = (displayMode != .list)
+            gridScrollView.isHidden = (displayMode != .grid)
+            return
+        }
+
+        let showList = (displayMode == .list)
+        let outgoing: NSScrollView = showList ? gridScrollView : listScrollView
+        let incoming: NSScrollView = showList ? listScrollView : gridScrollView
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = DesignSystem.Animation.fast
+            context.allowsImplicitAnimation = true
+            outgoing.animator().alphaValue = 0
+        }, completionHandler: {
+            outgoing.isHidden = true
+            outgoing.alphaValue = 1
+
+            incoming.alphaValue = 0
+            incoming.isHidden = false
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = DesignSystem.Animation.fast
+                context.allowsImplicitAnimation = true
+                incoming.animator().alphaValue = 1
+            })
+        })
     }
 
     override func layout() {
@@ -219,12 +243,13 @@ final class ModernFileListView: NSView {
 
         let label = NSTextField(labelWithString: "\(group.displayName) (\(count))")
         label.frame = NSRect(x: 28, y: 2, width: 200, height: 20)
-        label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        label.font = DesignSystem.Typography.labelMedium
         view.addSubview(label)
 
         let chevronSymbol = isCollapsed ? "chevron.right" : "chevron.down"
         let chevronView = NSImageView()
-        chevronView.image = NSImage(systemSymbolName: chevronSymbol, accessibilityDescription: nil)
+        let chevronDescription = isCollapsed ? "Expand section" : "Collapse section"
+        chevronView.image = NSImage(systemSymbolName: chevronSymbol, accessibilityDescription: chevronDescription)
         chevronView.frame = NSRect(x: view.bounds.width - 24, y: 4, width: 12, height: 12)
         view.addSubview(chevronView)
 
@@ -718,7 +743,7 @@ final class FileListTableCellView: NSView {
         setup()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setup() {
         iconView.translatesAutoresizingMaskIntoConstraints = false
@@ -728,7 +753,7 @@ final class FileListTableCellView: NSView {
         label.isEditable = false
         label.isBordered = false
         label.drawsBackground = false
-        label.font = NSFont.systemFont(ofSize: 13)
+        label.font = DesignSystem.Typography.bodyMedium
         label.textColor = .labelColor
         label.lineBreakMode = .byTruncatingTail
         addSubview(label)
@@ -834,7 +859,7 @@ final class FileListItemView: NSView {
         setupViews()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func setupViews() {
         wantsLayer = true
@@ -866,10 +891,11 @@ final class FileListItemView: NSView {
 
         actionsStack.orientation = .horizontal
         actionsStack.spacing = 6
-        actionsStack.addArrangedSubview(iconButton(systemName: "arrow.up.forward.app", action: #selector(revealFile)))
-        actionsStack.addArrangedSubview(iconButton(systemName: "doc.on.doc", action: #selector(copyPath)))
-        actionsStack.addArrangedSubview(iconButton(systemName: "rectangle.split.2x1", action: #selector(openInRightPane)))
+        actionsStack.addArrangedSubview(iconButton(systemName: "arrow.up.forward.app", accessibilityDescription: "Reveal in Finder", action: #selector(revealFile)))
+        actionsStack.addArrangedSubview(iconButton(systemName: "doc.on.doc", accessibilityDescription: "Copy path", action: #selector(copyPath)))
+        actionsStack.addArrangedSubview(iconButton(systemName: "rectangle.split.2x1", accessibilityDescription: "Open in right pane", action: #selector(openInRightPane)))
         actionsStack.isHidden = true
+        actionsStack.alphaValue = 0
         addSubview(actionsStack)
     }
 
@@ -963,15 +989,40 @@ final class FileListItemView: NSView {
     }
 
     private func updateHoverState() {
-        actionsStack.isHidden = !isHovered
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            actionsStack.isHidden = !isHovered
+            actionsStack.alphaValue = isHovered ? 1 : 0
+            needsDisplay = true
+            return
+        }
+
+        if isHovered {
+            actionsStack.alphaValue = 0
+            actionsStack.isHidden = false
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.15
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                context.allowsImplicitAnimation = true
+                actionsStack.animator().alphaValue = 1
+            })
+        } else {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.12
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                context.allowsImplicitAnimation = true
+                actionsStack.animator().alphaValue = 0
+            }, completionHandler: {
+                self.actionsStack.isHidden = true
+            })
+        }
         needsDisplay = true
     }
 
-    private func iconButton(systemName: String, action: Selector) -> NSButton {
+    private func iconButton(systemName: String, accessibilityDescription: String, action: Selector) -> NSButton {
         let button = NSButton()
         button.bezelStyle = .texturedRounded
         button.isBordered = false
-        button.image = NSImage(systemSymbolName: systemName, accessibilityDescription: nil)
+        button.image = NSImage(systemSymbolName: systemName, accessibilityDescription: accessibilityDescription)
         button.contentTintColor = DesignSystem.Colors.textTertiary
         button.target = self
         button.action = action

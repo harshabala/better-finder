@@ -19,7 +19,8 @@ public class IconManager {
         
         let symbolName = symbolNameFor(isDirectory: isDirectory, extension: ext, name: url.lastPathComponent)
         
-        if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+        let description = isDirectory ? "Folder" : (ext.isEmpty ? "File" : "\(ext.uppercased()) file")
+        if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: description) {
             image.isTemplate = true
             iconCache.setObject(image, forKey: cacheKey as NSString)
             return image

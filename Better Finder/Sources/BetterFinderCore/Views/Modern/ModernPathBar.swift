@@ -15,7 +15,7 @@ class ModernPathBar: NSView {
         setupViews()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupViews() {
         wantsLayer = true
@@ -112,7 +112,7 @@ class ModernPathBar: NSView {
             
             if !isLast {
                 let chevron = NSImageView()
-                chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
+                chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Path separator")
                 chevron.contentTintColor = .secondaryLabelColor
                 chevron.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
                 stackView.addArrangedSubview(chevron)
@@ -142,7 +142,7 @@ class PathSegmentView: NSView {
         super.init(frame: .zero)
         
         label.stringValue = name
-        label.font = NSFont.systemFont(ofSize: 11)
+        label.font = DesignSystem.Typography.captionMedium
         label.textColor = isLast ? .labelColor : .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         
@@ -159,7 +159,7 @@ class PathSegmentView: NSView {
         setupGesture()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupTracking() {
         guard !isLast else { return }
@@ -184,22 +184,30 @@ class PathSegmentView: NSView {
     override func mouseEntered(with event: NSEvent) {
         guard !isLast else { return }
         isHovered = true
-        updateAppearance(animated: false)
+        updateAppearance(animated: true)
     }
-    
+
     override func mouseExited(with event: NSEvent) {
         isHovered = false
-        updateAppearance(animated: false)
+        updateAppearance(animated: true)
     }
-    
+
     private func updateAppearance(animated: Bool) {
         if isLast {
             layer?.backgroundColor = NSColor.clear.cgColor
             return
         }
-        layer?.backgroundColor = isHovered
+        let newColor = isHovered
             ? DesignSystem.Colors.surfaceHover.cgColor
             : NSColor.clear.cgColor
+        if animated && !DesignSystem.prefersReducedMotion() {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = DesignSystem.Animation.fast
+                self.layer?.backgroundColor = newColor
+            }
+        } else {
+            layer?.backgroundColor = newColor
+        }
     }
 }
 

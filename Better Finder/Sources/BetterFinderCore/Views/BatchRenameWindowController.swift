@@ -38,7 +38,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         setupUI()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupUI() {
         guard let contentView = window?.contentView else { return }

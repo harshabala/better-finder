@@ -12,7 +12,7 @@ class TagEditorPopover: NSPopover {
         behavior = .transient
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     func show(for urls: [URL], relativeTo rect: NSRect, of view: NSView) {
         self.urls = urls
@@ -168,7 +168,7 @@ class TagRowView: NSView {
         ])
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
 // Helper extension for button actions

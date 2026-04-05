@@ -12,15 +12,15 @@ class TagPillView: NSView {
         setupView()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupView() {
         wantsLayer = true
         layer?.cornerRadius = 4
         layer?.backgroundColor = fileTag.color.nsColor.withAlphaComponent(0.3).cgColor
         
-        label.font = NSFont.systemFont(ofSize: 10, weight: .medium)
-        label.textColor = fileTag.color == .none ? .secondaryLabelColor : fileTag.color.nsColor
+        label.font = DesignSystem.Typography.labelSmall
+        label.textColor = fileTag.color == .none ? DesignSystem.Colors.textSecondary : fileTag.color.nsColor
         label.stringValue = fileTag.name
         label.translatesAutoresizingMaskIntoConstraints = false
         label.lineBreakMode = .byTruncatingTail
@@ -50,8 +50,8 @@ class TagPillsStackView: NSStackView {
         
         if tags.count > 3 {
             let more = NSTextField(labelWithString: "+\(tags.count - 3)")
-            more.font = NSFont.systemFont(ofSize: 10)
-            more.textColor = .secondaryLabelColor
+            more.font = DesignSystem.Typography.labelSmall
+            more.textColor = DesignSystem.Colors.textSecondary
             addArrangedSubview(more)
         }
     }
@@ -63,5 +63,5 @@ class TagPillsStackView: NSStackView {
         alignment = .centerY
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }

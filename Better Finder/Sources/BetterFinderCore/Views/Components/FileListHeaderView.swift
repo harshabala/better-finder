@@ -12,7 +12,7 @@ final class FileListHeaderView: NSView {
         setup()
     }
 
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func setup() {
         wantsLayer = true
@@ -37,7 +37,7 @@ final class FileListHeaderView: NSView {
         let lineColor = DesignSystem.Colors.separator
         lineColor.setStroke()
         let path = NSBezierPath()
-        path.lineWidth = 1
+        path.lineWidth = 0.5
         path.move(to: NSPoint(x: 0, y: 0.5))
         path.line(to: NSPoint(x: bounds.width, y: 0.5))
         path.stroke()

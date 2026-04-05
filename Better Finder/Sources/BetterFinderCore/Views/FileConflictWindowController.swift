@@ -67,8 +67,8 @@ public final class FileConflictWindowController: NSWindowController {
         let titleLabel = NSTextField(wrappingLabelWithString:
             "An item named \"\(filename)\" already exists in this location.")
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = .boldSystemFont(ofSize: 13)
-        titleLabel.textColor = .labelColor
+        titleLabel.font = DesignSystem.Typography.bodyMedium
+        titleLabel.textColor = DesignSystem.Colors.textPrimary
         titleLabel.isSelectable = false
         contentView.addSubview(titleLabel)
 
@@ -76,8 +76,8 @@ public final class FileConflictWindowController: NSWindowController {
         let subtitleLabel = NSTextField(wrappingLabelWithString:
             "Do you want to replace it with the one you\u{2019}re moving?")
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        subtitleLabel.font = .systemFont(ofSize: 11)
-        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.font = DesignSystem.Typography.captionMedium
+        subtitleLabel.textColor = DesignSystem.Colors.textSecondary
         subtitleLabel.isSelectable = false
         contentView.addSubview(subtitleLabel)
 
@@ -91,15 +91,15 @@ public final class FileConflictWindowController: NSWindowController {
 
         let sourceInfo = fileInfoString(label: "Source", url: sourceURL)
         let sourceLabel = NSTextField(wrappingLabelWithString: sourceInfo)
-        sourceLabel.font = .systemFont(ofSize: 11)
-        sourceLabel.textColor = .secondaryLabelColor
+        sourceLabel.font = DesignSystem.Typography.captionMedium
+        sourceLabel.textColor = DesignSystem.Colors.textSecondary
         sourceLabel.isSelectable = false
         infoStack.addArrangedSubview(sourceLabel)
 
         let destInfo = fileInfoString(label: "Destination", url: destinationURL)
         let destLabel = NSTextField(wrappingLabelWithString: destInfo)
-        destLabel.font = .systemFont(ofSize: 11)
-        destLabel.textColor = .secondaryLabelColor
+        destLabel.font = DesignSystem.Typography.captionMedium
+        destLabel.textColor = DesignSystem.Colors.textSecondary
         destLabel.isSelectable = false
         infoStack.addArrangedSubview(destLabel)
 

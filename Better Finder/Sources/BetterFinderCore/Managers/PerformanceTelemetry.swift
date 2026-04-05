@@ -95,29 +95,27 @@ public class PerformanceTelemetry: ObservableObject {
     
     private func tick(timestamp: CVTimeStamp) {
         let currentTime = Double(timestamp.videoTime) / Double(timestamp.videoTimeScale)
-        
+
         lock.lock()
         let localLastTimestamp = lastTimestamp
+        lastTimestamp = currentTime
         lock.unlock()
-        
+
         if localLastTimestamp > 0 {
             let delta = currentTime - localLastTimestamp
             if delta > 0 {
                 let fps = 1.0 / delta
                 let correctedFPS = min(max(fps, 0), 240)
-                
+                let isDropped = correctedFPS < 55
+
                 DispatchQueue.main.async { [weak self] in
                     self?.currentFPS = correctedFPS
-                    if correctedFPS < 55 {
+                    if isDropped {
                         self?.droppedFrames += 1
                     }
                 }
             }
         }
-        
-        lock.lock()
-        lastTimestamp = currentTime
-        lock.unlock()
     }
     
     public func beginAppLaunch() {

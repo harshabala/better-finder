@@ -62,16 +62,16 @@ public final class SuggestionReviewPanel: NSPanel {
     private func setupHeader(into contentView: NSView) {
         headerView.translatesAutoresizingMaskIntoConstraints = false
         headerView.wantsLayer = true
-        headerView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        headerView.layer?.backgroundColor = DesignSystem.Colors.background.cgColor
         contentView.addSubview(headerView)
 
-        titleLabel.font = .boldSystemFont(ofSize: 14)
-        titleLabel.textColor = .labelColor
+        titleLabel.font = DesignSystem.Typography.bodyLarge
+        titleLabel.textColor = DesignSystem.Colors.textPrimary
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         headerView.addSubview(titleLabel)
 
-        subtitleLabel.font = .systemFont(ofSize: 11)
-        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.font = DesignSystem.Typography.captionMedium
+        subtitleLabel.textColor = DesignSystem.Colors.textSecondary
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
         headerView.addSubview(subtitleLabel)
 
@@ -97,8 +97,8 @@ public final class SuggestionReviewPanel: NSPanel {
     }
 
     private func setupConfidenceFilter(into contentView: NSView) {
-        confidenceFilter.font = .systemFont(ofSize: 11)
-        confidenceFilter.textColor = .secondaryLabelColor
+        confidenceFilter.font = DesignSystem.Typography.captionMedium
+        confidenceFilter.textColor = DesignSystem.Colors.textSecondary
         confidenceFilter.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(confidenceFilter)
 
@@ -116,7 +116,7 @@ public final class SuggestionReviewPanel: NSPanel {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        scrollView.borderType = .lineBorder
+        scrollView.borderType = .noBorder
         contentView.addSubview(scrollView)
 
         tableView.delegate = self
@@ -134,8 +134,8 @@ public final class SuggestionReviewPanel: NSPanel {
     }
 
     private func setupEmptyState(into contentView: NSView) {
-        emptyStateLabel.font = .systemFont(ofSize: 13)
-        emptyStateLabel.textColor = .secondaryLabelColor
+        emptyStateLabel.font = DesignSystem.Typography.bodyMedium
+        emptyStateLabel.textColor = DesignSystem.Colors.textSecondary
         emptyStateLabel.alignment = .center
         emptyStateLabel.translatesAutoresizingMaskIntoConstraints = false
         emptyStateLabel.isHidden = true
@@ -290,33 +290,33 @@ final class SuggestionCellView: NSTableCellView {
     }
 
     private func setupViews() {
-        sourceLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        sourceLabel.textColor = .labelColor
+        sourceLabel.font = DesignSystem.Typography.bodySmall
+        sourceLabel.textColor = DesignSystem.Colors.textPrimary
         sourceLabel.lineBreakMode = .byTruncatingMiddle
         sourceLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(sourceLabel)
 
         let arrowLabel = NSTextField(labelWithString: "→")
-        arrowLabel.font = .systemFont(ofSize: 12)
-        arrowLabel.textColor = .secondaryLabelColor
+        arrowLabel.font = DesignSystem.Typography.bodySmall
+        arrowLabel.textColor = DesignSystem.Colors.textSecondary
         arrowLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(arrowLabel)
 
-        destinationLabel.font = .systemFont(ofSize: 12)
-        destinationLabel.textColor = .secondaryLabelColor
+        destinationLabel.font = DesignSystem.Typography.bodySmall
+        destinationLabel.textColor = DesignSystem.Colors.textSecondary
         destinationLabel.lineBreakMode = .byTruncatingMiddle
         destinationLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(destinationLabel)
 
-        reasonLabel.font = .systemFont(ofSize: 10)
-        reasonLabel.textColor = .tertiaryLabelColor
+        reasonLabel.font = DesignSystem.Typography.labelSmall
+        reasonLabel.textColor = DesignSystem.Colors.textTertiary
         reasonLabel.lineBreakMode = .byTruncatingTail
         reasonLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(reasonLabel)
 
-        confidenceBadge.font = .systemFont(ofSize: 9, weight: .medium)
+        confidenceBadge.font = NSFont.systemFont(ofSize: 9, weight: .medium)
         confidenceBadge.textColor = .white
-        confidenceBadge.backgroundColor = .systemBlue
+        confidenceBadge.backgroundColor = DesignSystem.Colors.primary
         confidenceBadge.isBordered = false
         confidenceBadge.drawsBackground = true
         confidenceBadge.wantsLayer = true
@@ -325,8 +325,8 @@ final class SuggestionCellView: NSTableCellView {
         confidenceBadge.translatesAutoresizingMaskIntoConstraints = false
         addSubview(confidenceBadge)
 
-        categoryBadge.font = .systemFont(ofSize: 9, weight: .medium)
-        categoryBadge.textColor = .secondaryLabelColor
+        categoryBadge.font = NSFont.systemFont(ofSize: 9, weight: .medium)
+        categoryBadge.textColor = DesignSystem.Colors.textSecondary
         categoryBadge.backgroundColor = .quaternaryLabelColor
         categoryBadge.isBordered = false
         categoryBadge.drawsBackground = true

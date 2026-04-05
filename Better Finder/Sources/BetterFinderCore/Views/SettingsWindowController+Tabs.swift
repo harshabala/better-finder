@@ -207,7 +207,7 @@ extension ColumnsSettingsView: NSTableViewDataSource, NSTableViewDelegate {
         switch tableColumn?.identifier.rawValue {
         case "name":
             let text = NSTextField(labelWithString: column.name)
-            text.font = .systemFont(ofSize: 13)
+            text.font = DesignSystem.Typography.bodyMedium
             return text
 
         case "visible":

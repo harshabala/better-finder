@@ -28,7 +28,7 @@ public final class ProgressPanelController: NSWindowController {
         setupViews()
     }
     
-    required init?(coder: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     
     private func setupViews() {
         guard let contentView = window?.contentView else { return }
@@ -36,16 +36,16 @@ public final class ProgressPanelController: NSWindowController {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
+        stack.spacing = DesignSystem.Spacing.sm
         stack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stack)
         
-        statusLabel.font = .boldSystemFont(ofSize: 13)
-        statusLabel.textColor = .labelColor
+        statusLabel.font = DesignSystem.Typography.bodyMedium
+        statusLabel.textColor = DesignSystem.Colors.textPrimary
         stack.addArrangedSubview(statusLabel)
         
-        fileLabel.font = .systemFont(ofSize: 11)
-        fileLabel.textColor = .secondaryLabelColor
+        fileLabel.font = DesignSystem.Typography.captionMedium
+        fileLabel.textColor = DesignSystem.Colors.textSecondary
         fileLabel.lineBreakMode = .byTruncatingMiddle
         stack.addArrangedSubview(fileLabel)
         
