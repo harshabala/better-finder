@@ -10,8 +10,8 @@
 
 ## Performance
 - Cold launch: P95 < 1s
-- Directory load: P95 < 200ms  
-- Local search: P95 < 2ms
+- Directory load: P95 < 200ms
+- Local search: P95 < 120ms (KPI threshold enforced in CI)
 
 ## Installation
 Drag Better Finder.app to Applications
