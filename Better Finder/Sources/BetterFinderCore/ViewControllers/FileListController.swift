@@ -859,24 +859,25 @@ class FileListController: NSViewController {
         guard !cutURLs.isEmpty else { return }
 
         let destinationURL = currentDirectoryURL()
-
-        for sourceURL in cutURLs {
+        let parentWindow = view.window
+        let operations = cutURLs.map { sourceURL -> BatchOperationType in
             let destURL = destinationURL.appendingPathComponent(sourceURL.lastPathComponent)
-
-            do {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    let uniqueURL = generateUniqueURL(destURL)
-                    try FileManager.default.moveItem(at: sourceURL, to: uniqueURL)
-                } else {
-                    try FileManager.default.moveItem(at: sourceURL, to: destURL)
-                }
-            } catch {
-                AppLogger.shared.error("Cut/Paste failed: \(error)", category: .fileOperations)
-            }
+            return .move(source: sourceURL, destination: destURL)
         }
 
-        clearCutState()
-        reloadCurrentDirectory()
+        batchOperationTask?.cancel()
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.fileOperationQueue.executeWithConflictResolution(
+                operations: operations,
+                parallel: true,
+                parentWindow: parentWindow
+            )
+            self.clearCutState()
+            if result.successCount > 0 {
+                self.reloadCurrentDirectory()
+            }
+        }
     }
 
     private func generateUniqueURL(_ url: URL) -> URL {
@@ -900,16 +901,18 @@ class FileListController: NSViewController {
     func trashSelectedFiles() {
         guard let urls = selectedFileURLs, !urls.isEmpty else { return }
         batchOperationTask?.cancel()
-        batchOperationTask = Task {
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
             let result = await TrashManager.shared.trashBatch(Array(urls))
             if result.successCount > 0 {
-                reloadCurrentDirectory()
+                self.reloadCurrentDirectory()
             }
         }
     }
 
     func moveSelectedFiles(to destination: URL) {
         guard let urls = selectedFileURLs, !urls.isEmpty else { return }
+        let parentWindow = view.window
 
         let operations = Array(urls).map { url -> BatchOperationType in
             let dest = destination.appendingPathComponent(url.lastPathComponent)
@@ -917,16 +920,22 @@ class FileListController: NSViewController {
         }
 
         batchOperationTask?.cancel()
-        batchOperationTask = Task {
-            let result = await fileOperationQueue.execute(operations: operations, parallel: true)
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.fileOperationQueue.executeWithConflictResolution(
+                operations: operations,
+                parallel: true,
+                parentWindow: parentWindow
+            )
             if result.successCount > 0 {
-                reloadCurrentDirectory()
+                self.reloadCurrentDirectory()
             }
         }
     }
 
     func copySelectedFiles(to destination: URL) {
         guard let urls = selectedFileURLs, !urls.isEmpty else { return }
+        let parentWindow = view.window
 
         let operations = urls.map { url -> BatchOperationType in
             let dest = destination.appendingPathComponent(url.lastPathComponent)
@@ -934,10 +943,15 @@ class FileListController: NSViewController {
         }
 
         batchOperationTask?.cancel()
-        batchOperationTask = Task {
-            let result = await fileOperationQueue.execute(operations: operations, parallel: true)
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.fileOperationQueue.executeWithConflictResolution(
+                operations: operations,
+                parallel: true,
+                parentWindow: parentWindow
+            )
             if result.successCount > 0 {
-                reloadCurrentDirectory()
+                self.reloadCurrentDirectory()
             }
         }
     }
@@ -1274,32 +1288,32 @@ extension FileListController: ModernFileListDelegate {
     
     func fileList(_ fileList: FileListViewProtocol, acceptDrop info: NSDraggingInfo) -> Bool {
         guard let items = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] else { return false }
-        
-        let fileManager = FileManager.default
-        var success = true
-        var count = 0
-        
-        for srcURL in items {
-            var destURL = currentDirectory.appendingPathComponent(srcURL.lastPathComponent)
-            
-            if fileManager.fileExists(atPath: destURL.path) {
-                destURL = generateUniqueURL(destURL)
-            }
-            
-            do {
-                try fileManager.copyItem(at: srcURL, to: destURL)
-                count += 1
-            } catch {
-                AppLogger.shared.error("Drop copy failed: \(error)", category: .fileOperations)
-                success = false
+
+        let parentWindow = view.window
+        let operations = items.compactMap { srcURL -> BatchOperationType? in
+            let destURL = currentDirectory.appendingPathComponent(srcURL.lastPathComponent)
+            guard srcURL != destURL else { return nil }
+            return .copy(source: srcURL, destination: destURL)
+        }
+
+        guard !operations.isEmpty else { return false }
+
+        batchOperationTask?.cancel()
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.fileOperationQueue.executeWithConflictResolution(
+                operations: operations,
+                parallel: true,
+                parentWindow: parentWindow
+            )
+            if result.successCount > 0 {
+                await MainActor.run {
+                    self.reloadCurrentDirectory()
+                }
             }
         }
-        
-        if count > 0 {
-            reloadCurrentDirectory()
-        }
-        
-        return success
+
+        return true
     }
     
     // MARK: - Context Menu
@@ -1436,8 +1450,10 @@ extension FileListController: ModernFileListDelegate {
         guard !urls.isEmpty else { return }
         
         batchOperationTask?.cancel()
-        batchOperationTask = Task {
-            if await TrashManager.shared.moveToTrash(urls) != nil {
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await TrashManager.shared.trashBatch(urls)
+            if result.successCount > 0 {
                 await MainActor.run {
                     self.loadDirectory(self.currentDirectory)
                 }
@@ -1455,19 +1471,29 @@ extension FileListController: ModernFileListDelegate {
     
     @objc private func contextPaste() {
         guard let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] else { return }
-        let fileManager = FileManager.default
-        
-        for srcURL in urls {
+        let parentWindow = view.window
+        let operations = urls.compactMap { srcURL -> BatchOperationType? in
             let destURL = currentDirectory.appendingPathComponent(srcURL.lastPathComponent)
-            if srcURL == destURL { continue }
-            
-            do {
-                try fileManager.copyItem(at: srcURL, to: destURL)
-            } catch {
-                showFileOperationError("Paste", source: srcURL, destination: destURL, error: error)
+            guard srcURL != destURL else { return nil }
+            return .copy(source: srcURL, destination: destURL)
+        }
+
+        guard !operations.isEmpty else { return }
+
+        batchOperationTask?.cancel()
+        batchOperationTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await fileOperationQueue.executeWithConflictResolution(
+                operations: operations,
+                parallel: true,
+                parentWindow: parentWindow
+            )
+            if result.successCount > 0 {
+                await MainActor.run {
+                    self.loadDirectory(self.currentDirectory)
+                }
             }
         }
-        loadDirectory(currentDirectory)
     }
     
     @objc private func contextShare(_ sender: NSMenuItem) {

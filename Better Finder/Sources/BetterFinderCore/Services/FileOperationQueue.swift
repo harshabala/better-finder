@@ -9,22 +9,19 @@ public class FileOperationQueue: ObservableObject {
     
     @Published public private(set) var items: [BatchOperationItem] = []
     @Published public var isRunning = false
-    
-    private var operationQueue = OperationQueue()
-    private var cancellables = Set<AnyCancellable>()
+
     private var operationErrors: [FileOperationError] = []
     private let errorsLock = NSLock()
+    private let cancellationLock = NSLock()
+    private var cancelledOperationIDs = Set<UUID>()
     
     public init() {
-        operationQueue.maxConcurrentOperationCount = 3
-        operationQueue.qualityOfService = .userInitiated
     }
     
     public func enqueue(_ operations: [BatchOperationType]) -> [UUID] {
-        let ids = operations.map { _ in UUID() }
         let items = operations.map { BatchOperationItem(type: $0) }
         self.items.append(contentsOf: items)
-        return ids
+        return items.map(\.id)
     }
     
     public func enqueueSingle(_ operation: BatchOperationType) -> UUID {
@@ -34,82 +31,32 @@ public class FileOperationQueue: ObservableObject {
     }
     
     public func cancel(id: UUID) {
+        addCancelledOperationID(id)
+
         if let index = items.firstIndex(where: { $0.id == id }) {
-            items[index].status = .cancelled
+            if items[index].status == .pending {
+                items[index].status = .cancelled
+            }
         }
     }
     
     public func cancelAll() {
+        addCancelledOperationIDs(items.map(\.id))
+
         for index in items.indices {
-            if items[index].status == .pending || items[index].status == .running {
+            if items[index].status == .pending {
                 items[index].status = .cancelled
             }
         }
-        operationQueue.cancelAllOperations()
     }
 
     public func clearItems() {
         items.removeAll()
+        clearCancelledOperationIDs()
     }
 
     public func execute(operations: [BatchOperationType], parallel: Bool = true) async -> BatchOperationResult {
-        isRunning = true
-        defer { isRunning = false }
-        
-        let startTime = Date()
-        let items = operations.map { BatchOperationItem(type: $0) }
-        operationErrors.removeAll()
-        
-        var successCount = 0
-        var failureCount = 0
-        var cancelledCount = 0
-        
-        if parallel {
-            await withTaskGroup(of: Void.self) { group in
-                for item in items {
-                    group.addTask {
-                        let result = await self.executeOperation(item)
-                        await MainActor.run {
-                            switch result.status {
-                            case .completed: successCount += 1
-                            case .failed: failureCount += 1
-                            case .cancelled: cancelledCount += 1
-                            default: break
-                            }
-                            if let error = result.error {
-                                self.errorsLock.lock()
-                                self.operationErrors.append(error)
-                                self.errorsLock.unlock()
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            for item in items {
-                let result = await executeOperation(item)
-                switch result.status {
-                case .completed: successCount += 1
-                case .failed: failureCount += 1
-                case .cancelled: cancelledCount += 1
-                default: break
-                }
-                if let error = result.error {
-                    operationErrors.append(error)
-                }
-            }
-        }
-        
-        let duration = Date().timeIntervalSince(startTime)
-        let errors = operationErrors
-        operationErrors.removeAll()
-        return BatchOperationResult(
-            successCount: successCount,
-            failureCount: failureCount,
-            cancelledCount: cancelledCount,
-            duration: duration,
-            errors: errors
-        )
+        await runBatch(operations: operations, parallel: parallel, resolver: nil, parentWindow: nil)
     }
     
     func executeWithConflictResolution(
@@ -127,59 +74,103 @@ public class FileOperationQueue: ObservableObject {
         parallel: Bool = true,
         parentWindow: NSWindow? = nil
     ) async -> BatchOperationResult {
-        isRunning = true
-        defer {
-            isRunning = false
-            resolver.reset()
-        }
-        
+        let result = await runBatch(
+            operations: operations,
+            parallel: parallel,
+            resolver: resolver,
+            parentWindow: parentWindow
+        )
+        await resolver.reset()
+        return result
+    }
+
+    private func runBatch(
+        operations: [BatchOperationType],
+        parallel: Bool,
+        resolver: FileConflictResolver?,
+        parentWindow: NSWindow?
+    ) async -> BatchOperationResult {
         let startTime = Date()
-        let items = operations.map { BatchOperationItem(type: $0) }
-        operationErrors.removeAll()
-        
+        let batchItems = operations.map { BatchOperationItem(type: $0) }
+
+        clearCancelledOperationIDs()
+        clearOperationErrors()
+
+        await MainActor.run {
+            self.items = batchItems
+            self.isRunning = true
+        }
+
         var successCount = 0
         var failureCount = 0
         var cancelledCount = 0
-        
+
         if parallel {
-            await withTaskGroup(of: Void.self) { group in
-                for item in items {
+            let results = await withTaskGroup(
+                of: (status: BatchOperationItem.Status, error: FileOperationError?).self,
+                returning: [(status: BatchOperationItem.Status, error: FileOperationError?)].self
+            ) { group in
+                for item in batchItems {
                     group.addTask {
-                        let result = await self.executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
-                        await MainActor.run {
-                            switch result.status {
-                            case .completed: successCount += 1
-                            case .failed: failureCount += 1
-                            case .cancelled: cancelledCount += 1
-                            default: break
-                            }
-                            if let error = result.error {
-                                self.errorsLock.lock()
-                                self.operationErrors.append(error)
-                                self.errorsLock.unlock()
-                            }
-                        }
+                        await self.executeBatchItem(
+                            item,
+                            resolver: resolver,
+                            parentWindow: parentWindow
+                        )
                     }
+                }
+
+                var collectedResults: [(status: BatchOperationItem.Status, error: FileOperationError?)] = []
+                for await result in group {
+                    collectedResults.append(result)
+                }
+                return collectedResults
+            }
+
+            for result in results {
+                switch result.status {
+                case .completed:
+                    successCount += 1
+                case .failed:
+                    failureCount += 1
+                case .cancelled:
+                    cancelledCount += 1
+                case .pending, .running:
+                    break
+                }
+                if let error = result.error {
+                    appendOperationError(error)
                 }
             }
         } else {
-            for item in items {
-                let result = await executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
+            for item in batchItems {
+                let result = await executeBatchItem(
+                    item,
+                    resolver: resolver,
+                    parentWindow: parentWindow
+                )
                 switch result.status {
-                case .completed: successCount += 1
-                case .failed: failureCount += 1
-                case .cancelled: cancelledCount += 1
-                default: break
+                case .completed:
+                    successCount += 1
+                case .failed:
+                    failureCount += 1
+                case .cancelled:
+                    cancelledCount += 1
+                case .pending, .running:
+                    break
                 }
                 if let error = result.error {
-                    operationErrors.append(error)
+                    appendOperationError(error)
                 }
             }
         }
-        
+
         let duration = Date().timeIntervalSince(startTime)
-        let errors = operationErrors
-        operationErrors.removeAll()
+        let errors = drainOperationErrors()
+        await MainActor.run {
+            self.isRunning = false
+        }
+
         return BatchOperationResult(
             successCount: successCount,
             failureCount: failureCount,
@@ -187,6 +178,34 @@ public class FileOperationQueue: ObservableObject {
             duration: duration,
             errors: errors
         )
+    }
+
+    private func executeBatchItem(
+        _ item: BatchOperationItem,
+        resolver: FileConflictResolver?,
+        parentWindow: NSWindow?
+    ) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
+        if isCancelled(id: item.id) {
+            await updateItem(id: item.id, status: .cancelled)
+            return (.cancelled, nil)
+        }
+
+        await updateItem(id: item.id, status: .running)
+
+        if isCancelled(id: item.id) {
+            await updateItem(id: item.id, status: .cancelled)
+            return (.cancelled, nil)
+        }
+
+        let result: (status: BatchOperationItem.Status, error: FileOperationError?)
+        if let resolver {
+            result = await executeOperationWithResolver(resolver, item: item, parentWindow: parentWindow)
+        } else {
+            result = await executeOperation(item)
+        }
+
+        await updateItem(id: item.id, status: result.status, error: result.error)
+        return result
     }
     
     private func executeOperation(_ item: BatchOperationItem) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
@@ -207,17 +226,27 @@ public class FileOperationQueue: ObservableObject {
         item: BatchOperationItem,
         parentWindow: NSWindow?
     ) async -> (status: BatchOperationItem.Status, error: FileOperationError?) {
+        if isCancelled(id: item.id) {
+            return (.cancelled, nil)
+        }
+
         switch item.type {
         case .move(let source, let dest):
             if let conflict = checkForConflict(source: source, destination: dest) {
                 let resolution = await resolver.resolve(conflict: conflict, parentWindow: parentWindow)
-                switch resolution {
-                case .skip:
+                if isCancelled(id: item.id) {
                     return (.cancelled, nil)
-                case .replace:
+                }
+                switch resolution {
+                case .skip, .skipAll:
+                    return (.cancelled, nil)
+                case .replace, .replaceAll:
                     return await performMove(source: source, dest: dest)
                 case .rename:
                     return await performRenameWithConflict(source: source, dest: dest)
+                case .cancelBatch:
+                    cancelAll()
+                    return (.cancelled, nil)
                 }
             }
             return await performMove(source: source, dest: dest)
@@ -225,13 +254,19 @@ public class FileOperationQueue: ObservableObject {
         case .copy(let source, let dest):
             if let conflict = checkForConflict(source: source, destination: dest) {
                 let resolution = await resolver.resolve(conflict: conflict, parentWindow: parentWindow)
-                switch resolution {
-                case .skip:
+                if isCancelled(id: item.id) {
                     return (.cancelled, nil)
-                case .replace:
+                }
+                switch resolution {
+                case .skip, .skipAll:
+                    return (.cancelled, nil)
+                case .replace, .replaceAll:
                     return await performCopy(source: source, dest: dest)
                 case .rename:
                     return await performCopyWithRename(source: source, dest: dest)
+                case .cancelBatch:
+                    cancelAll()
+                    return (.cancelled, nil)
                 }
             }
             return await performCopy(source: source, dest: dest)
@@ -242,6 +277,65 @@ public class FileOperationQueue: ObservableObject {
         case .rename(let url, let newName):
             return await performRename(url: url, newName: newName)
         }
+    }
+
+    private func isCancelled(id: UUID) -> Bool {
+        cancellationLock.lock()
+        defer { cancellationLock.unlock() }
+        return cancelledOperationIDs.contains(id)
+    }
+
+    private func addCancelledOperationID(_ id: UUID) {
+        cancellationLock.lock()
+        cancelledOperationIDs.insert(id)
+        cancellationLock.unlock()
+    }
+
+    private func addCancelledOperationIDs(_ ids: [UUID]) {
+        cancellationLock.lock()
+        cancelledOperationIDs.formUnion(ids)
+        cancellationLock.unlock()
+    }
+
+    private func clearCancelledOperationIDs() {
+        cancellationLock.lock()
+        cancelledOperationIDs.removeAll()
+        cancellationLock.unlock()
+    }
+
+    private func updateItem(
+        id: UUID,
+        status: BatchOperationItem.Status,
+        error: FileOperationError? = nil
+    ) async {
+        await MainActor.run {
+            guard let index = self.items.firstIndex(where: { $0.id == id }) else { return }
+            self.items[index].status = status
+            self.items[index].progress = status == .completed ? 1 : self.items[index].progress
+            if let error {
+                self.items[index].error = error
+            }
+        }
+    }
+
+    private func appendOperationError(_ error: FileOperationError) {
+        errorsLock.lock()
+        operationErrors.append(error)
+        errorsLock.unlock()
+    }
+
+    private func drainOperationErrors() -> [FileOperationError] {
+        errorsLock.lock()
+        let errors = operationErrors
+        operationErrors.removeAll()
+        errorsLock.unlock()
+        return errors
+    }
+
+    private func clearOperationErrors() {
+        errorsLock.lock()
+        operationErrors.removeAll()
+        errorsLock.unlock()
     }
     
     private func checkForConflict(source: URL, destination: URL) -> FileConflict? {

@@ -11,8 +11,11 @@ struct FileConflict {
     
     enum Resolution {
         case skip
+        case skipAll
         case replace
+        case replaceAll
         case rename
+        case cancelBatch
     }
 }
 
@@ -54,21 +57,25 @@ class FileConflictDialog {
     }
     
     private static func mapResponse(_ response: NSApplication.ModalResponse) -> FileConflict.Resolution {
-        switch response {
-        case .alertFirstButtonReturn:
+        let alertFourthButtonReturn = NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 1
+        let alertFifthButtonReturn = NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 2
+        let alertSixthButtonReturn = NSApplication.ModalResponse.alertThirdButtonReturn.rawValue + 3
+
+        switch response.rawValue {
+        case NSApplication.ModalResponse.alertFirstButtonReturn.rawValue:
             return .skip
-        case .alertSecondButtonReturn:
-            return .skip
-        case .alertThirdButtonReturn:
+        case NSApplication.ModalResponse.alertSecondButtonReturn.rawValue:
+            return .skipAll
+        case NSApplication.ModalResponse.alertThirdButtonReturn.rawValue:
             return .replace
+        case alertFourthButtonReturn:
+            return .replaceAll
+        case alertFifthButtonReturn:
+            return .rename
+        case alertSixthButtonReturn:
+            return .cancelBatch
         default:
-            let rawValue = response.rawValue
-            if rawValue == 1003 {
-                return .replace
-            } else if rawValue == 1004 {
-                return .rename
-            }
-            return .skip
+            return .cancelBatch
         }
     }
     
@@ -80,10 +87,10 @@ class FileConflictDialog {
     }
 }
 
-class FileConflictResolver {
+actor FileConflictResolver {
     private var skipAll = false
     private var replaceAll = false
-    
+
     func resolve(conflict: FileConflict, parentWindow: NSWindow? = nil) async -> FileConflict.Resolution {
         if skipAll {
             return .skip
@@ -97,10 +104,18 @@ class FileConflictResolver {
         switch resolution {
         case .skip:
             return .skip
+        case .skipAll:
+            skipAll = true
+            return .skip
         case .replace:
+            return .replace
+        case .replaceAll:
+            replaceAll = true
             return .replace
         case .rename:
             return .rename
+        case .cancelBatch:
+            return .cancelBatch
         }
     }
     

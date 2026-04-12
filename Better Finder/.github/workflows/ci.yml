@@ -34,7 +34,7 @@ jobs:
 
   kpi-check:
     runs-on: macos-latest
-    needs: build
+    needs: test
     steps:
       - uses: actions/checkout@v4
 

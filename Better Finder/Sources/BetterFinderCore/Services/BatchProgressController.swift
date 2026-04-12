@@ -68,12 +68,28 @@ class BatchProgressController {
     }
     
     private func updateProgress(_ items: [BatchOperationItem]) {
-        let completed = items.filter { $0.status == .completed || $0.status == .failed || $0.status == .cancelled }.count
+        let pending = items.filter { $0.status == .pending }.count
+        let running = items.filter { $0.status == .running }.count
+        let completed = items.filter { $0.status == .completed }.count
+        let failed = items.filter { $0.status == .failed }.count
+        let cancelled = items.filter { $0.status == .cancelled }.count
         let total = items.count
-        let progress = total > 0 ? Double(completed) / Double(total) : 0
-        
+        let finished = completed + failed + cancelled
+        let progress = total > 0 ? Double(finished) / Double(total) : 0
+
         progressBar?.doubleValue = progress * 100
-        statusLabel?.stringValue = "Processing \(completed) of \(total) files..."
+        if total == 0 {
+            statusLabel?.stringValue = "Preparing..."
+        } else if running > 0 {
+            statusLabel?.stringValue = "Processing \(finished) of \(total) files..."
+        } else if pending > 0 {
+            statusLabel?.stringValue = "Queued \(pending) of \(total) files..."
+        } else if failed > 0 || cancelled > 0 {
+            statusLabel?.stringValue = "Completed \(completed) of \(total) files"
+        } else {
+            statusLabel?.stringValue = "Completed \(completed) of \(total) files"
+        }
+        cancelButton?.isEnabled = pending > 0 || running > 0
     }
     
     func show() {

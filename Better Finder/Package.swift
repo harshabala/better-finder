@@ -55,6 +55,10 @@ let package = Package(
             name: "BetterFinder",
             dependencies: ["BetterFinderCore"],
             path: "Sources/BetterFinder",
+            exclude: [
+                "Info.plist",
+                "BetterFinder.entitlements"
+            ],
             sources: ["main.swift"]
         ),
         .executableTarget(

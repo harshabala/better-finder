@@ -96,6 +96,15 @@ public struct BatchOperationItem: Identifiable {
         self.progress = 0
         self.error = nil
     }
+
+    public var isTerminal: Bool {
+        switch status {
+        case .completed, .failed, .cancelled:
+            return true
+        case .pending, .running:
+            return false
+        }
+    }
 }
 
 public struct BatchOperationResult {
