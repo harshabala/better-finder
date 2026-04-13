@@ -1,9 +1,13 @@
 import Foundation
 import AppKit
+import Darwin
 
 /// Manages trash operations using NSWorkspace
 public final class TrashManager {
     public static let shared = TrashManager()
+    
+    private var originalPaths: [URL: URL] = [:]
+    private let lock = NSLock()
     
     private init() {}
     
@@ -23,6 +27,9 @@ public final class TrashManager {
                     var resultingURL: NSURL?
                     try FileManager.default.trashItem(at: url, resultingItemURL: &resultingURL)
                     if let trashed = resultingURL as URL? {
+                        lock.lock()
+                        originalPaths[trashed] = url
+                        lock.unlock()
                         trashedURLs.append(trashed)
                     }
                 } catch {
@@ -90,5 +97,47 @@ public final class TrashManager {
     /// Check if file is in Trash
     public func isInTrash(_ url: URL) -> Bool {
         url.path.contains("/.Trash/")
+    }
+
+    /// Restore file from Trash to original location
+    /// - Parameter url: URL of item in Trash
+    /// - Returns: true if restore succeeded
+    public func restoreFromTrash(_ url: URL) async -> Bool {
+        guard isInTrash(url) else { return false }
+
+        guard let originalPath = getOriginalPath(for: url) else {
+            return false
+        }
+
+        return await withCheckedContinuation { continuation in
+            do {
+                let fm = FileManager.default
+                if fm.fileExists(atPath: originalPath.path) {
+                    try fm.removeItem(at: originalPath)
+                }
+                try fm.moveItem(at: url, to: originalPath)
+                self.lock.lock()
+                self.originalPaths.removeValue(forKey: url)
+                self.lock.unlock()
+                continuation.resume(returning: true)
+            } catch {
+                AppLogger.shared.error(
+                    "Failed to restore from trash",
+                    category: .fileOperations,
+                    metadata: [
+                        "trashPath": url.path,
+                        "originalPath": originalPath.path,
+                        "error": error.localizedDescription
+                    ]
+                )
+                continuation.resume(returning: false)
+            }
+        }
+    }
+
+    private func getOriginalPath(for url: URL) -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        return originalPaths[url]
     }
 }

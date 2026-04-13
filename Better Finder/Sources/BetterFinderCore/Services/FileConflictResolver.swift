@@ -99,6 +99,10 @@ actor FileConflictResolver {
             return .replace
         }
         
+        if let autoResolution = autoResolve(conflict: conflict) {
+            return autoResolution
+        }
+        
         let resolution = await FileConflictDialog.show(conflict: conflict, parentWindow: parentWindow)
         
         switch resolution {
@@ -117,6 +121,23 @@ actor FileConflictResolver {
         case .cancelBatch:
             return .cancelBatch
         }
+    }
+    
+    private func autoResolve(conflict: FileConflict) -> FileConflict.Resolution? {
+        if conflict.source == conflict.destination {
+            return .rename
+        }
+        
+        if conflict.destSize == 0 {
+            return .skip
+        }
+        
+        if conflict.sourceSize == conflict.destSize && 
+           conflict.sourceDate == conflict.destDate {
+            return .replace
+        }
+        
+        return nil
     }
     
     func reset() {

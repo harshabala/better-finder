@@ -121,8 +121,19 @@ class SettingsManager: ObservableObject {
     }
 
     private init() {
-        self.showHiddenFiles = UserDefaults.standard.bool(forKey: "ShowHiddenFiles")
-        self.calculateFolderSizes = UserDefaults.standard.bool(forKey: "CalculateFolderSizes")
+        if UserDefaults.standard.object(forKey: "ShowHiddenFiles") == nil {
+            self.showHiddenFiles = true
+            UserDefaults.standard.set(true, forKey: "ShowHiddenFiles")
+        } else {
+            self.showHiddenFiles = UserDefaults.standard.bool(forKey: "ShowHiddenFiles")
+        }
+        
+        if UserDefaults.standard.object(forKey: "CalculateFolderSizes") == nil {
+            self.calculateFolderSizes = false
+            UserDefaults.standard.set(false, forKey: "CalculateFolderSizes")
+        } else {
+            self.calculateFolderSizes = UserDefaults.standard.bool(forKey: "CalculateFolderSizes")
+        }
         if UserDefaults.standard.object(forKey: "OpenOnSingleClick") == nil {
             self.openOnSingleClick = true
             UserDefaults.standard.set(true, forKey: "OpenOnSingleClick")
