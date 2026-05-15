@@ -391,7 +391,8 @@ class MainWindowController: NSWindowController, FileListControllerDelegate, NSWi
         let localLimit = 20
         
         DispatchQueue.global(qos: .userInitiated).async {
-            let localMatches = MetadataIndex.shared.searchDescendants(
+            let metadataIndex = ServiceLocator.shared.resolve(MetadataIndex.self) ?? MetadataIndex.shared
+            let localMatches = metadataIndex.searchDescendants(
                 parentPath: currentDir.path,
                 query: query,
                 includeHidden: includeHidden,

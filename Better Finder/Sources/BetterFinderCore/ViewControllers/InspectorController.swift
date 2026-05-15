@@ -171,19 +171,19 @@ class InspectorController: NSViewController {
             let dirURL = file.url
             Task.detached(priority: .userInitiated) {
                 let fm = FileManager.default
-                var fileCount = 0
-                var folderCount = 0
+                var localFileCount = 0
+                var localFolderCount = 0
                 if let contents = try? fm.contentsOfDirectory(at: dirURL, includingPropertiesForKeys: [.isDirectoryKey]) {
                     for item in contents {
                         if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                            folderCount += 1
+                            localFolderCount += 1
                         } else {
-                            fileCount += 1
+                            localFileCount += 1
                         }
                     }
                 }
                 await MainActor.run {
-                    countLabel.stringValue = "\(folderCount) folders, \(fileCount) files"
+                    countLabel.stringValue = "\(localFolderCount) folders, \(localFileCount) files"
                 }
             }
         }

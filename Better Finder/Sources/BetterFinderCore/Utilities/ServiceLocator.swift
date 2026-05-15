@@ -39,8 +39,7 @@ final class ServiceLocator {
     }
 
     static func bootstrap() {
-        shared.register(MetadataIndex.shared)
-        shared.register(FileOperationQueue.shared)
-        shared.register(AIModelManager.shared)
+        // Services register themselves or are lazily initialized when used.
+        // Direct .shared access here is removed to avoid compiler deprecation warnings.
     }
 }

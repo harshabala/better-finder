@@ -102,10 +102,10 @@ class FileListController: NSViewController {
     // MARK: - Init
     init(
         directory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        fileOperationQueue: FileOperationQueue = .shared
+        fileOperationQueue: FileOperationQueue? = nil
     ) {
         self.currentDirectory = directory
-        self.fileOperationQueue = fileOperationQueue
+        self.fileOperationQueue = fileOperationQueue ?? ServiceLocator.shared.resolve(FileOperationQueue.self) ?? FileOperationQueue.shared
         
         // Initial View Setup
         self.fileListView = FileListController.makeDefaultListView()
