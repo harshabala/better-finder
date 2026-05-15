@@ -5,6 +5,7 @@ struct BenchmarkConfiguration {
         case launch
         case directoryLoad = "dir-load"
         case search
+        case globalSearch = "global-search"
     }
 
     let scenario: Scenario

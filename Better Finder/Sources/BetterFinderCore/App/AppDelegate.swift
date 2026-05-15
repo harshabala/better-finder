@@ -515,15 +515,25 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
 
             if benchmarkConfiguration.scenario == .directoryLoad {
                 NSApp.terminate(nil)
-            } else if benchmarkConfiguration.scenario == .search,
+            } else if benchmarkConfiguration.scenario == .search || benchmarkConfiguration.scenario == .globalSearch,
                       let query = benchmarkConfiguration.searchQuery,
                       !query.isEmpty {
-                self.mainWindowControllers.first?.runAutomationSearch(query)
+                if benchmarkConfiguration.scenario == .globalSearch {
+                    NotificationCenter.default.post(name: .performGlobalSearch, object: query)
+                } else {
+                    self.mainWindowControllers.first?.runAutomationSearch(query)
+                }
             }
         }
 
         NotificationManager.shared.add(forName: .benchmarkSearchResultsVisible) { _ in
             if benchmarkConfiguration.scenario == .search {
+                NSApp.terminate(nil)
+            }
+        }
+
+        NotificationManager.shared.add(forName: .benchmarkGlobalSearchResultsVisible) { _ in
+            if benchmarkConfiguration.scenario == .globalSearch {
                 NSApp.terminate(nil)
             }
         }
