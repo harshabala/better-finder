@@ -38,15 +38,15 @@ echo "[0/5] Checking repo hygiene"
 ./scripts/repo_hygiene_check.sh
 
 echo "[1/5] Building app targets"
-run_swift swift build --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH"
+run_swift swift build --jobs 2 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH"
 
-BIN_DIR="$(run_swift swift build --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --show-bin-path)"
+BIN_DIR="$(run_swift swift build --jobs 2 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --show-bin-path)"
 
 echo "[2/5] Compiling test bundles"
-run_swift swift build --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --build-tests
+run_swift swift build --jobs 2 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --build-tests
 
 echo "[3/5] Running all test suites"
-run_swift swift test --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --parallel
+run_swift swift test --jobs 2 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --parallel
 
 if [[ "$SMOKE_LAUNCH" -eq 1 ]]; then
   echo "[4/5] Running launch smoke test (auto-exit after 5s)"
