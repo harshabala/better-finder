@@ -155,25 +155,10 @@ final class SharedIndexMap {
             // For descendants, we need to scan all entries (no optimization for prefix search in offset table)
             guard let data = mappedData else { return nil }
 
-            let prefix = parent == "/" ? "/" : parent.hasSuffix("/") ? parent : parent + "/"
-            var results: [FileMetadata] = []
-
-            // Iterate all parent blocks and filter by prefix
-            for block in parentBlocks.values {
-                if results.count >= limit { break }
-
-                var cursor = Int(block.offset)
-                for _ in 0..<block.count {
-                    guard let entry = readEntry(data: data, cursor: &cursor) else { break }
-                    if !entry.path.hasPrefix(prefix) { continue }
-                    if !includeHidden && entry.isHidden { continue }
-                    if let metadata = entryToMetadata(entry) {
-                        results.append(metadata)
-                        if results.count >= limit { break }
-                    }
-                }
+            let prefix = descendantPrefix(parent)
+            return collectMatchingEntries(data: data, includeHidden: includeHidden, limit: limit) { entry in
+                entry.path.hasPrefix(prefix)
             }
-            return results
         }
     }
 
@@ -183,25 +168,10 @@ final class SharedIndexMap {
             reloadIfNeededLocked()
             guard hasLoaded, let data = mappedData else { return nil }
 
-            let prefix = parent == "/" ? "/" : parent.hasSuffix("/") ? parent : parent + "/"
-            var results: [FileMetadata] = []
-
-            for block in parentBlocks.values {
-                if results.count >= limit { break }
-
-                var cursor = Int(block.offset)
-                for _ in 0..<block.count {
-                    guard let entry = readEntry(data: data, cursor: &cursor) else { break }
-                    if !entry.path.hasPrefix(prefix) { continue }
-                    if !includeHidden && entry.isHidden { continue }
-                    if !entry.name.lowercased().contains(lowerQuery) { continue }
-                    if let metadata = entryToMetadata(entry) {
-                        results.append(metadata)
-                        if results.count >= limit { break }
-                    }
-                }
+            let prefix = descendantPrefix(parent)
+            return collectMatchingEntries(data: data, includeHidden: includeHidden, limit: limit) { entry in
+                entry.path.hasPrefix(prefix) && entry.name.lowercased().contains(lowerQuery)
             }
-            return results
         }
     }
 
@@ -499,21 +469,44 @@ final class SharedIndexMap {
         lhs.mod == rhs.mod && lhs.size == rhs.size
     }
 
-    private static func typeString(for entry: Entry) -> String {
-        if entry.isDirectory { return "Folder" }
-        let ext = URL(fileURLWithPath: entry.path).pathExtension
-        if ext.isEmpty { return "File" }
-        return ext.uppercased() + " file"
+    private func descendantPrefix(_ parent: String) -> String {
+        parent == "/" ? "/" : parent.hasSuffix("/") ? parent : parent + "/"
+    }
+
+    private func collectMatchingEntries(
+        data: Data,
+        includeHidden: Bool,
+        limit: Int,
+        matches: (Entry) -> Bool
+    ) -> [FileMetadata] {
+        var results: [FileMetadata] = []
+        for block in parentBlocks.values {
+            if results.count >= limit { break }
+            var cursor = Int(block.offset)
+            for _ in 0..<block.count {
+                guard let entry = readEntry(data: data, cursor: &cursor) else { break }
+                if !matches(entry) { continue }
+                if !includeHidden && entry.isHidden { continue }
+                if let metadata = entryToMetadata(entry) {
+                    results.append(metadata)
+                    if results.count >= limit { break }
+                }
+            }
+        }
+        return results
     }
 
     static func mapURL() -> URL? {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        return support?.appendingPathComponent("BetterFinder/index-map.bin")
+        supportFile("index-map.bin")
     }
 
     static func deltaURL() -> URL? {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        return support?.appendingPathComponent("BetterFinder/index-map.delta")
+        supportFile("index-map.delta")
+    }
+
+    private static func supportFile(_ name: String) -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("BetterFinder/\(name)")
     }
 
     private func mappedData(from url: URL, context: String) -> Data? {
