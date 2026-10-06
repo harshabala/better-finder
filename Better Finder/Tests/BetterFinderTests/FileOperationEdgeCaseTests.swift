@@ -223,6 +223,9 @@ final class FileOperationEdgeCaseTests: XCTestCase {
             sources.append(source)
             dests.append(dest)
         }
+
+        let sources = sources
+        let dests = dests
         
         await withTaskGroup(of: Void.self) { group in
             for i in 0..<5 {
@@ -249,6 +252,9 @@ final class FileOperationEdgeCaseTests: XCTestCase {
             sources.append(source)
             dests.append(dest)
         }
+
+        let sources = sources
+        let dests = dests
         
         await withTaskGroup(of: Void.self) { group in
             for i in 0..<5 {
