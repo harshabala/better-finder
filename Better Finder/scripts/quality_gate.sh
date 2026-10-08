@@ -46,7 +46,7 @@ echo "[2/5] Compiling test bundles"
 run_swift swift build --jobs 1 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --build-tests
 
 echo "[3/5] Running all test suites"
-run_swift swift test --jobs 1 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH" --parallel
+run_swift swift test --jobs 1 --disable-sandbox --scratch-path "$SWIFT_SCRATCH_PATH"
 
 if [[ "$SMOKE_LAUNCH" -eq 1 ]]; then
   echo "[4/5] Running launch smoke test (auto-exit after 5s)"
