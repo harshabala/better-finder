@@ -39,8 +39,7 @@ final class FileListControllerStateTests: XCTestCase {
     func testNavigationGoUpDoesNothingAtRoot() throws {
         let rootURL = URL(fileURLWithPath: "/")
         let controller = FileListController(directory: rootURL)
-        _ = controller.view
-        
+        // Do not load `.view`: viewDidLoad enumerates `/` and hangs CI.
         let originalDir = controller.currentDirectoryURL()
         controller.goUp()
         
