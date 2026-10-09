@@ -1,9 +1,23 @@
 import Foundation
 
 final class LRUCache<Key: Hashable, Value> {
-    private var cache: [Key: Value] = [:]
-    private var costs: [Key: Int] = [:]
-    private var order: [Key] = []
+    private final class Node {
+        let key: Key
+        var value: Value
+        var cost: Int
+        var prev: Node?
+        var next: Node?
+
+        init(key: Key, value: Value, cost: Int) {
+            self.key = key
+            self.value = value
+            self.cost = cost
+        }
+    }
+
+    private var cache: [Key: Node] = [:]
+    private var head: Node?
+    private var tail: Node?
     private let maxEntries: Int
     private let maxBytes: Int?
     private var currentBytes: Int = 0
@@ -14,67 +28,71 @@ final class LRUCache<Key: Hashable, Value> {
         self.maxBytes = maxBytes
     }
 
+    deinit {
+        var node = head
+        while let current = node {
+            let next = current.next
+            current.prev = nil
+            current.next = nil
+            node = next
+        }
+    }
+
     func get(_ key: Key) -> Value? {
         queue.sync {
-            guard let value = cache[key] else { return nil }
-            if let index = order.firstIndex(of: key) {
-                order.remove(at: index)
-                order.append(key)
-            }
-            return value
+            guard let node = cache[key] else { return nil }
+            moveToRecent(node)
+            return node.value
         }
     }
 
     func set(_ key: Key, value: Value, cost: Int = 0) {
         queue.sync {
-            if cache[key] != nil {
-                if let index = order.firstIndex(of: key) {
-                    order.remove(at: index)
-                }
-                currentBytes -= costs[key] ?? 0
-            } else {
-                while order.count >= maxEntries {
-                    if let oldest = order.first {
-                        currentBytes -= costs[oldest] ?? 0
-                        costs.removeValue(forKey: oldest)
-                        cache.removeValue(forKey: oldest)
-                        order.removeFirst()
-                    }
-                }
-                if let maxBytes, currentBytes + cost > maxBytes {
-                    while !order.isEmpty && currentBytes + cost > maxBytes {
-                        if let oldest = order.first {
-                            currentBytes -= costs[oldest] ?? 0
-                            costs.removeValue(forKey: oldest)
-                            cache.removeValue(forKey: oldest)
-                            order.removeFirst()
-                        }
-                    }
+            if let existing = cache[key] {
+                currentBytes -= existing.cost
+                existing.value = value
+                existing.cost = cost
+                currentBytes += cost
+                moveToRecent(existing)
+                return
+            }
+
+            while cache.count >= maxEntries, head != nil {
+                evictHead()
+            }
+            if let maxBytes {
+                while head != nil && currentBytes + cost > maxBytes {
+                    evictHead()
                 }
             }
-            cache[key] = value
-            costs[key] = cost
+
+            let node = Node(key: key, value: value, cost: cost)
+            cache[key] = node
             currentBytes += cost
-            order.append(key)
+            append(node)
         }
     }
 
     func remove(_ key: Key) {
         queue.sync {
-            currentBytes -= costs[key] ?? 0
-            costs.removeValue(forKey: key)
-            cache.removeValue(forKey: key)
-            if let index = order.firstIndex(of: key) {
-                order.remove(at: index)
-            }
+            guard let node = cache.removeValue(forKey: key) else { return }
+            currentBytes -= node.cost
+            detach(node)
         }
     }
 
     func removeAll() {
         queue.sync {
+            var node = head
+            while let current = node {
+                let next = current.next
+                current.prev = nil
+                current.next = nil
+                node = next
+            }
             cache.removeAll()
-            costs.removeAll()
-            order.removeAll()
+            head = nil
+            tail = nil
             currentBytes = 0
         }
     }
@@ -82,23 +100,60 @@ final class LRUCache<Key: Hashable, Value> {
     func evictLRU(count: Int) {
         queue.sync {
             var removed = 0
-            while removed < count && !order.isEmpty {
-                if let oldest = order.first {
-                    currentBytes -= costs[oldest] ?? 0
-                    costs.removeValue(forKey: oldest)
-                    cache.removeValue(forKey: oldest)
-                    order.removeFirst()
-                    removed += 1
-                }
+            while removed < count, head != nil {
+                evictHead()
+                removed += 1
             }
         }
     }
 
     var count: Int {
-        queue.sync { order.count }
+        queue.sync { cache.count }
     }
 
     var allKeys: [Key] {
-        queue.sync { order }
+        queue.sync {
+            var keys: [Key] = []
+            keys.reserveCapacity(cache.count)
+            var node = head
+            while let current = node {
+                keys.append(current.key)
+                node = current.next
+            }
+            return keys
+        }
+    }
+
+    private func moveToRecent(_ node: Node) {
+        if node === tail { return }
+        detach(node)
+        append(node)
+    }
+
+    private func append(_ node: Node) {
+        node.prev = tail
+        node.next = nil
+        if let tail {
+            tail.next = node
+        } else {
+            head = node
+        }
+        tail = node
+    }
+
+    private func detach(_ node: Node) {
+        node.prev?.next = node.next
+        node.next?.prev = node.prev
+        if node === head { head = node.next }
+        if node === tail { tail = node.prev }
+        node.prev = nil
+        node.next = nil
+    }
+
+    private func evictHead() {
+        guard let oldest = head else { return }
+        cache.removeValue(forKey: oldest.key)
+        currentBytes -= oldest.cost
+        detach(oldest)
     }
 }

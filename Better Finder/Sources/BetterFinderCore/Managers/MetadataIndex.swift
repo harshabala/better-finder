@@ -167,25 +167,7 @@ final class MetadataIndex {
             sqlite3_bind_text(statement, 1, (parentPath as NSString).utf8String, -1, sqliteTransient)
 
             while sqlite3_step(statement) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(statement, 0))
-                let name = String(cString: sqlite3_column_text(statement, 1))
-                let ext = String(cString: sqlite3_column_text(statement, 2))
-                let isDir = sqlite3_column_int(statement, 3) == 1
-                let isHidden = sqlite3_column_int(statement, 4) == 1
-                let size = sqlite3_column_int64(statement, 5)
-                let mtime = sqlite3_column_double(statement, 6)
-                if !includeHidden && isHidden { continue }
-
-                let url = URL(fileURLWithPath: path)
-                if let metadata = MetadataHotCache.shared.cachedMetadata(
-                    for: url,
-                    name: name,
-                    extension: ext,
-                    isDirectory: isDir,
-                    isHidden: isHidden,
-                    size: size,
-                    mtime: mtime
-                ) {
+                if let metadata = metadataFromFullRow(statement, includeHidden: includeHidden) {
                     results.append(metadata)
                 }
             }
@@ -201,10 +183,7 @@ final class MetadataIndex {
         if base.count > 1 && base.hasSuffix("/") {
             base.removeLast()
         }
-        let escapedBase = base
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
+        let escapedBase = escapeLike(base)
         let likeQuery = escapedBase == "/" ? "/%" : "\(escapedBase)/%"
         return queue.sync {
             guard db != nil else { return [] }
@@ -223,18 +202,7 @@ final class MetadataIndex {
             sqlite3_bind_int(statement, 2, Int32(limit))
 
             while sqlite3_step(statement) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(statement, 0))
-                let name = String(cString: sqlite3_column_text(statement, 1))
-                let isDir = sqlite3_column_int(statement, 2) == 1
-                let isHidden = sqlite3_column_int(statement, 3) == 1
-
-                let url = URL(fileURLWithPath: path)
-                if let metadata = MetadataHotCache.shared.metadata(
-                    for: url,
-                    fallbackName: name,
-                    fallbackIsDirectory: isDir,
-                    fallbackIsHidden: isHidden
-                ) {
+                if let metadata = metadataFromNameRow(statement) {
                     results.append(metadata)
                 }
             }
@@ -249,14 +217,8 @@ final class MetadataIndex {
         }
         let base = parentPath
 
-        let escapedBase = base
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let escapedQuery = query
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
+        let escapedBase = escapeLike(base)
+        let escapedQuery = escapeLike(query)
         let likePath = escapedBase == "/" ? "/%" : "\(escapedBase)/%"
         let likeName = "%\(escapedQuery)%"
 
@@ -281,18 +243,7 @@ final class MetadataIndex {
             guard let stmt = statement else { return [] }
 
             while sqlite3_step(stmt) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(stmt, 0))
-                let name = String(cString: sqlite3_column_text(stmt, 1))
-                let isDir = sqlite3_column_int(stmt, 2) == 1
-                let isHidden = sqlite3_column_int(stmt, 3) == 1
-
-                let url = URL(fileURLWithPath: path)
-                if let metadata = MetadataHotCache.shared.metadata(
-                    for: url,
-                    fallbackName: name,
-                    fallbackIsDirectory: isDir,
-                    fallbackIsHidden: isHidden
-                ) {
+                if let metadata = metadataFromNameRow(stmt) {
                     results.append(metadata)
                 }
             }
@@ -387,12 +338,7 @@ final class MetadataIndex {
 
     func searchByName(in directory: String, query: String, limit: Int = 200) -> [FileMetadata] {
         let directory = IndexingPaths.normalize(directory)
-        let escaped = query
-
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let likeQuery = "%\(escaped)%"
+        let likeQuery = "%\(escapeLike(query))%"
         return queue.sync {
             guard db != nil else { return [] }
             var results: [FileMetadata] = []
@@ -411,18 +357,7 @@ final class MetadataIndex {
             sqlite3_bind_int(statement, 3, Int32(limit))
 
             while sqlite3_step(statement) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(statement, 0))
-                let name = String(cString: sqlite3_column_text(statement, 1))
-                let isDir = sqlite3_column_int(statement, 2) == 1
-                let isHidden = sqlite3_column_int(statement, 3) == 1
-
-                let url = URL(fileURLWithPath: path)
-                if let metadata = MetadataHotCache.shared.metadata(
-                    for: url,
-                    fallbackName: name,
-                    fallbackIsDirectory: isDir,
-                    fallbackIsHidden: isHidden
-                ) {
+                if let metadata = metadataFromNameRow(statement) {
                     results.append(metadata)
                 }
             }
@@ -431,11 +366,7 @@ final class MetadataIndex {
     }
 
     func searchAllByName(query: String, limit: Int = 200) -> [FileMetadata] {
-        let escaped = query
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let likeQuery = "%\(escaped)%"
+        let likeQuery = "%\(escapeLike(query))%"
         return queue.sync {
             guard let db = db else { return [] }
             var results: [FileMetadata] = []
@@ -465,23 +396,11 @@ final class MetadataIndex {
 
 
             while sqlite3_step(statement) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(statement, 0))
-                let name = String(cString: sqlite3_column_text(statement, 1))
-                let isDir = sqlite3_column_int(statement, 2) == 1
-                let isHidden = sqlite3_column_int(statement, 3) == 1
-                
-                let url = URL(fileURLWithPath: path)
-                if let metadata = MetadataHotCache.shared.metadata(
-                    for: url,
-                    fallbackName: name,
-                    fallbackIsDirectory: isDir,
-                    fallbackIsHidden: isHidden
-                ) {
+                if let metadata = metadataFromNameRow(statement) {
                     results.append(metadata)
                 }
             }
             return results
-
         }
     }
 
@@ -782,30 +701,59 @@ final class MetadataIndex {
             guard let stmt = statement else { return [] }
 
             while sqlite3_step(stmt) == SQLITE_ROW {
-                let path = String(cString: sqlite3_column_text(stmt, 0))
-                let name = String(cString: sqlite3_column_text(stmt, 1))
-                let ext = String(cString: sqlite3_column_text(stmt, 2))
-                let isDir = sqlite3_column_int(stmt, 3) == 1
-                let isHidden = sqlite3_column_int(stmt, 4) == 1
-                let size = sqlite3_column_int64(stmt, 5)
-                let mtime = sqlite3_column_double(stmt, 6)
-
-                let url = URL(fileURLWithPath: path)
-                if let metadata = MetadataHotCache.shared.cachedMetadata(
-                    for: url,
-                    name: name,
-                    extension: ext,
-                    isDirectory: isDir,
-                    isHidden: isHidden,
-                    size: size,
-                    mtime: mtime
-                ) {
+                if let metadata = metadataFromFullRow(stmt, includeHidden: true) {
                     results.append(metadata)
                 }
             }
             return results
         }
     }
+
+    private func escapeLike(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+    }
+
+    private func metadataFromNameRow(_ statement: OpaquePointer?) -> FileMetadata? {
+        guard let statement,
+              let pathPointer = sqlite3_column_text(statement, 0),
+              let namePointer = sqlite3_column_text(statement, 1) else {
+            return nil
+        }
+        let path = String(cString: pathPointer)
+        let name = String(cString: namePointer)
+        let isDir = sqlite3_column_int(statement, 2) == 1
+        let isHidden = sqlite3_column_int(statement, 3) == 1
+        return MetadataHotCache.shared.metadata(
+            for: URL(fileURLWithPath: path),
+            fallbackName: name,
+            fallbackIsDirectory: isDir,
+            fallbackIsHidden: isHidden
+        )
+    }
+
+    private func metadataFromFullRow(_ statement: OpaquePointer?, includeHidden: Bool) -> FileMetadata? {
+        guard let statement,
+              let pathPointer = sqlite3_column_text(statement, 0),
+              let namePointer = sqlite3_column_text(statement, 1),
+              let extPointer = sqlite3_column_text(statement, 2) else {
+            return nil
+        }
+        let isHidden = sqlite3_column_int(statement, 4) == 1
+        if !includeHidden && isHidden { return nil }
+        return MetadataHotCache.shared.cachedMetadata(
+            for: URL(fileURLWithPath: String(cString: pathPointer)),
+            name: String(cString: namePointer),
+            extension: String(cString: extPointer),
+            isDirectory: sqlite3_column_int(statement, 3) == 1,
+            isHidden: isHidden,
+            size: sqlite3_column_int64(statement, 5),
+            mtime: sqlite3_column_double(statement, 6)
+        )
+    }
+
     private func maybeCheckpointWal(afterWrite: Bool = false, forceTruncate: Bool = false) {
         if forceTruncate {
             execute("PRAGMA wal_checkpoint(TRUNCATE);")

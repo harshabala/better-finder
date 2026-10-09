@@ -52,10 +52,7 @@ public struct FuzzyMatcher {
         // Contains as substring bonus
         if let range = targetLower.range(of: queryLower) {
             score += 3000
-            // Convert to original string indices
-            let start = target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: range.lowerBound))
-            let end = target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: range.upperBound))
-            matchedRanges.append(start..<end)
+            matchedRanges.append(originalRange(range, target: target, targetLower: targetLower))
             return MatchResult(score: score, matchedRanges: matchedRanges)
         }
         
@@ -85,9 +82,7 @@ public struct FuzzyMatcher {
                     
                     // Close previous range, start new one
                     if let start = currentRangeStart, let prev = prevMatchIdx {
-                        let origStart = target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: start))
-                        let origEnd = target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: targetLower.index(after: prev)))
-                        matchedRanges.append(origStart..<origEnd)
+                        matchedRanges.append(originalClosedRange(start: start, last: prev, target: target, targetLower: targetLower))
                     }
                     currentRangeStart = targetIdx
                 }
@@ -116,9 +111,7 @@ public struct FuzzyMatcher {
         
         // Close final range
         if let start = currentRangeStart, let prev = prevMatchIdx {
-            let origStart = target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: start))
-            let origEnd = target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: targetLower.index(after: prev)))
-            matchedRanges.append(origStart..<origEnd)
+            matchedRanges.append(originalClosedRange(start: start, last: prev, target: target, targetLower: targetLower))
         }
         
         // Did we match all query characters?
@@ -151,5 +144,19 @@ public struct FuzzyMatcher {
             }
             .filter { $0.1.isMatch }
             .sorted { $0.1.score > $1.1.score }
+    }
+
+    private static func originalIndex(_ lowerIndex: String.Index, target: String, targetLower: String) -> String.Index {
+        target.index(target.startIndex, offsetBy: targetLower.distance(from: targetLower.startIndex, to: lowerIndex))
+    }
+
+    private static func originalRange(_ lowerRange: Range<String.Index>, target: String, targetLower: String) -> Range<String.Index> {
+        originalIndex(lowerRange.lowerBound, target: target, targetLower: targetLower)
+            ..< originalIndex(lowerRange.upperBound, target: target, targetLower: targetLower)
+    }
+
+    private static func originalClosedRange(start: String.Index, last: String.Index, target: String, targetLower: String) -> Range<String.Index> {
+        originalIndex(start, target: target, targetLower: targetLower)
+            ..< originalIndex(targetLower.index(after: last), target: target, targetLower: targetLower)
     }
 }

@@ -8,13 +8,14 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <ctime>
 #include <string>
 #include <vector>
-#include <iostream>
-#include <unordered_map>
 #include <algorithm>
-#include <cmath>
 
+#ifndef SQLITE_STATIC
+#define SQLITE_STATIC ((sqlite3_destructor_type)0)
+#endif
 #ifndef SQLITE_TRANSIENT
 #define SQLITE_TRANSIENT ((sqlite3_destructor_type)-1)
 #endif
@@ -102,6 +103,89 @@ static bool should_exclude(const std::string &path, const std::vector<std::strin
         }
     }
     return false;
+}
+
+static std::string support_path(const char *filename) {
+    const char *home = std::getenv("HOME");
+    if (!home) {
+        return std::string("/tmp/BetterFinder/") + filename;
+    }
+    return std::string(home) + "/Library/Application Support/BetterFinder/" + filename;
+}
+
+static bool ensure_directory(const std::string &dir) {
+    if (dir.empty() || dir == "/") {
+        return true;
+    }
+    struct stat st;
+    if (stat(dir.c_str(), &st) == 0) {
+        return S_ISDIR(st.st_mode);
+    }
+    auto pos = dir.find_last_of('/');
+    if (pos != std::string::npos && pos > 0) {
+        if (!ensure_directory(dir.substr(0, pos))) {
+            return false;
+        }
+    }
+    return mkdir(dir.c_str(), 0755) == 0 || errno == EEXIST;
+}
+
+static void ensure_parent_directory(const std::string &path) {
+    auto pos = path.find_last_of('/');
+    if (pos == std::string::npos || pos == 0) {
+        return;
+    }
+    ensure_directory(path.substr(0, pos));
+}
+
+static void bind_entry(sqlite3_stmt *insert_stmt, const Entry &entry) {
+    sqlite3_bind_text(insert_stmt, 1, entry.path.c_str(), -1, SQLITE_STATIC);
+    sqlite3_bind_text(insert_stmt, 2, entry.parent.c_str(), -1, SQLITE_STATIC);
+    sqlite3_bind_text(insert_stmt, 3, entry.name.c_str(), -1, SQLITE_STATIC);
+    sqlite3_bind_text(insert_stmt, 4, entry.extension.c_str(), -1, SQLITE_STATIC);
+    sqlite3_bind_int(insert_stmt, 5, entry.is_dir ? 1 : 0);
+    sqlite3_bind_int(insert_stmt, 6, entry.is_hidden ? 1 : 0);
+    sqlite3_bind_int64(insert_stmt, 7, entry.size);
+    sqlite3_bind_double(insert_stmt, 8, entry.mtime);
+    sqlite3_step(insert_stmt);
+    sqlite3_reset(insert_stmt);
+}
+
+enum PersistResult {
+    PersistOK,
+    PersistBusy,
+    PersistFailed
+};
+
+static PersistResult persist_directory(sqlite3 *db,
+                                       sqlite3_stmt *delete_stmt,
+                                       sqlite3_stmt *insert_stmt,
+                                       sqlite3_stmt *dir_stmt,
+                                       const std::string &dir,
+                                       const std::vector<Entry> &entries) {
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE TRANSACTION;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        return PersistBusy;
+    }
+
+    sqlite3_bind_text(delete_stmt, 1, dir.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_step(delete_stmt);
+    sqlite3_reset(delete_stmt);
+
+    for (const auto &entry : entries) {
+        bind_entry(insert_stmt, entry);
+    }
+
+    sqlite3_bind_text(dir_stmt, 1, dir.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_double(dir_stmt, 2, dir_mtime(dir));
+    sqlite3_bind_double(dir_stmt, 3, now_seconds());
+    sqlite3_step(dir_stmt);
+    sqlite3_reset(dir_stmt);
+
+    if (sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr) == SQLITE_OK) {
+        return PersistOK;
+    }
+    sqlite3_exec(db, "ROLLBACK;", nullptr, nullptr, nullptr);
+    return PersistFailed;
 }
 
 static void ensure_tables(sqlite3 *db) {
@@ -231,139 +315,16 @@ static bool read_directory(const std::string &dir,
     return true;
 }
 
-static void index_directory(sqlite3 *db,
-                            sqlite3_stmt *delete_stmt,
-                            sqlite3_stmt *insert_stmt,
-                            sqlite3_stmt *dir_stmt,
-                            const std::string &dir,
-                            bool include_hidden,
-                            const std::vector<std::string> &exclude_prefixes) {
-    if (should_exclude(dir, exclude_prefixes)) {
-        return;
-    }
-    std::vector<Entry> entries;
-    std::vector<std::string> ignored;
-    read_directory(dir, include_hidden, exclude_prefixes, entries, ignored);
-
-    sqlite3_exec(db, "BEGIN TRANSACTION;", nullptr, nullptr, nullptr);
-
-    sqlite3_bind_text(delete_stmt, 1, dir.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_step(delete_stmt);
-    sqlite3_reset(delete_stmt);
-
-    for (const auto &entry : entries) {
-        sqlite3_bind_text(insert_stmt, 1, entry.path.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(insert_stmt, 2, entry.parent.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(insert_stmt, 3, entry.name.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(insert_stmt, 4, entry.extension.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int(insert_stmt, 5, entry.is_dir ? 1 : 0);
-        sqlite3_bind_int(insert_stmt, 6, entry.is_hidden ? 1 : 0);
-        sqlite3_bind_int64(insert_stmt, 7, entry.size);
-        sqlite3_bind_double(insert_stmt, 8, entry.mtime);
-        sqlite3_step(insert_stmt);
-        sqlite3_reset(insert_stmt);
-    }
-
-    double mtime = dir_mtime(dir);
-    sqlite3_bind_text(dir_stmt, 1, dir.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_double(dir_stmt, 2, mtime);
-    sqlite3_bind_double(dir_stmt, 3, now_seconds());
-    sqlite3_step(dir_stmt);
-    sqlite3_reset(dir_stmt);
-
-    sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
-}
-
-static void index_tree(sqlite3 *db,
-                       sqlite3_stmt *delete_stmt,
-                       sqlite3_stmt *insert_stmt,
-                       sqlite3_stmt *dir_stmt,
-                       const std::string &root,
-                       int depth,
-                       bool include_hidden,
-                       const std::vector<std::string> &exclude_prefixes,
-                       std::vector<Entry> &all_entries) {
-    struct Task { std::string path; int depth; };
-    std::vector<Task> stack;
-    stack.push_back({root, depth});
-
-    while (!stack.empty()) {
-        Task task = stack.back();
-        stack.pop_back();
-        if (should_exclude(task.path, exclude_prefixes)) {
-            continue;
-        }
-
-        std::vector<Entry> entries;
-        std::vector<std::string> subdirs;
-        read_directory(task.path, include_hidden, exclude_prefixes, entries, subdirs);
-        for (const auto &entry : entries) {
-            all_entries.push_back(entry);
-        }
-
-        sqlite3_exec(db, "BEGIN TRANSACTION;", nullptr, nullptr, nullptr);
-
-        sqlite3_bind_text(delete_stmt, 1, task.path.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_step(delete_stmt);
-        sqlite3_reset(delete_stmt);
-
-        for (const auto &entry : entries) {
-            sqlite3_bind_text(insert_stmt, 1, entry.path.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(insert_stmt, 2, entry.parent.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(insert_stmt, 3, entry.name.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(insert_stmt, 4, entry.extension.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_int(insert_stmt, 5, entry.is_dir ? 1 : 0);
-            sqlite3_bind_int(insert_stmt, 6, entry.is_hidden ? 1 : 0);
-            sqlite3_bind_int64(insert_stmt, 7, entry.size);
-            sqlite3_bind_double(insert_stmt, 8, entry.mtime);
-            sqlite3_step(insert_stmt);
-            sqlite3_reset(insert_stmt);
-        }
-
-        double mtime = dir_mtime(task.path);
-        sqlite3_bind_text(dir_stmt, 1, task.path.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(dir_stmt, 2, mtime);
-        sqlite3_bind_double(dir_stmt, 3, now_seconds());
-        sqlite3_step(dir_stmt);
-        sqlite3_reset(dir_stmt);
-
-        sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
-
-        if (task.depth == 0) {
-            continue;
-        }
-        int next_depth = task.depth > 0 ? task.depth - 1 : -1;
-        for (const auto &subdir : subdirs) {
-            stack.push_back({subdir, next_depth});
-        }
-    }
-}
-
 static std::string default_db_path() {
-    const char *home = std::getenv("HOME");
-    if (!home) {
-        return "/tmp/BetterFinder/metadata-index.sqlite";
-    }
-    std::string path = std::string(home) + "/Library/Application Support/BetterFinder/metadata-index.sqlite";
-    return path;
+    return support_path("metadata-index.sqlite");
 }
 
 static std::string default_map_path() {
-    const char *home = std::getenv("HOME");
-    if (!home) {
-        return "/tmp/BetterFinder/index-map.bin";
-    }
-    std::string path = std::string(home) + "/Library/Application Support/BetterFinder/index-map.bin";
-    return path;
+    return support_path("index-map.bin");
 }
 
 static std::string default_delta_path() {
-    const char *home = std::getenv("HOME");
-    if (!home) {
-        return "/tmp/BetterFinder/index-map.delta";
-    }
-    std::string path = std::string(home) + "/Library/Application Support/BetterFinder/index-map.delta";
-    return path;
+    return support_path("index-map.delta");
 }
 
 static Options parse_args(int argc, char **argv) {
@@ -458,16 +419,7 @@ struct ParentBlock {
 class IndexWriter {
 public:
     IndexWriter(const std::string &path) : path_(path) {
-        // Ensure parent directory exists
-        std::string dir = path;
-        auto pos = dir.find_last_of('/');
-        if (pos != std::string::npos) {
-            dir = dir.substr(0, pos);
-            if (!dir.empty()) {
-                std::string cmd = "mkdir -p \"" + dir + "\"";
-                std::system(cmd.c_str());
-            }
-        }
+        ensure_parent_directory(path);
     }
 
     bool open() {
@@ -614,42 +566,11 @@ static void index_tree_streaming(sqlite3 *db,
         bool success = false;
         int retries = 0;
         while (!success && retries < 5) {
-            if (sqlite3_exec(db, "BEGIN IMMEDIATE TRANSACTION;", nullptr, nullptr, nullptr) == SQLITE_OK) {
-                sqlite3_bind_text(delete_stmt, 1, task.path.c_str(), -1, SQLITE_TRANSIENT);
-                if (sqlite3_step(delete_stmt) != SQLITE_DONE) {
-                    // Error handling?
-                }
-                sqlite3_reset(delete_stmt);
-
-                for (const auto &entry : entries) {
-                    sqlite3_bind_text(insert_stmt, 1, entry.path.c_str(), -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_text(insert_stmt, 2, entry.parent.c_str(), -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_text(insert_stmt, 3, entry.name.c_str(), -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_text(insert_stmt, 4, entry.extension.c_str(), -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_int(insert_stmt, 5, entry.is_dir ? 1 : 0);
-                    sqlite3_bind_int(insert_stmt, 6, entry.is_hidden ? 1 : 0);
-                    sqlite3_bind_int64(insert_stmt, 7, entry.size);
-                    sqlite3_bind_double(insert_stmt, 8, entry.mtime);
-                    sqlite3_step(insert_stmt);
-                    sqlite3_reset(insert_stmt);
-                }
-
-                double mtime = dir_mtime(task.path);
-                sqlite3_bind_text(dir_stmt, 1, task.path.c_str(), -1, SQLITE_TRANSIENT);
-                sqlite3_bind_double(dir_stmt, 2, mtime);
-                sqlite3_bind_double(dir_stmt, 3, now_seconds());
-                sqlite3_step(dir_stmt);
-                sqlite3_reset(dir_stmt);
-
-                if (sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr) == SQLITE_OK) {
-                    success = true;
-                } else {
-                    // unexpected commit fail, rollback
-                    sqlite3_exec(db, "ROLLBACK;", nullptr, nullptr, nullptr);
-                }
-            } else {
-                // BEGIN failed, wait and retry
-                usleep(100000 * (retries + 1)); // 100ms * retry
+            PersistResult result = persist_directory(db, delete_stmt, insert_stmt, dir_stmt, task.path, entries);
+            if (result == PersistOK) {
+                success = true;
+            } else if (result == PersistBusy) {
+                usleep(100000 * (retries + 1));
             }
             retries++;
         }
@@ -662,72 +583,6 @@ static void index_tree_streaming(sqlite3 *db,
             stack.push_back({subdir, next_depth});
         }
     }
-}
-
-static bool equivalent_entry(const Entry &lhs, const Entry &rhs) {
-    return lhs.parent == rhs.parent &&
-           lhs.name == rhs.name &&
-           lhs.is_dir == rhs.is_dir &&
-           lhs.is_hidden == rhs.is_hidden &&
-           lhs.size == rhs.size &&
-           std::fabs(lhs.mtime - rhs.mtime) < 0.0001;
-}
-
-static void write_delta_map(const std::string &path, const std::vector<Entry> &upserts, const std::vector<std::string> &deletes) {
-    std::string dir = path;
-    auto pos = dir.find_last_of('/');
-    if (pos != std::string::npos) {
-        dir = dir.substr(0, pos);
-        if (!dir.empty()) {
-            std::string cmd = "mkdir -p \"" + dir + "\"";
-            std::system(cmd.c_str());
-        }
-    }
-
-    std::string tmp = path + ".tmp";
-    FILE *fp = std::fopen(tmp.c_str(), "wb");
-    if (!fp) {
-        return;
-    }
-
-    char magic[8] = {'B','F','I','D','E','L','T','A'};
-    uint32_t version = 1;
-    uint32_t upsertCount = static_cast<uint32_t>(upserts.size());
-    uint32_t deleteCount = static_cast<uint32_t>(deletes.size());
-    std::fwrite(magic, 1, sizeof(magic), fp);
-    std::fwrite(&version, sizeof(version), 1, fp);
-    std::fwrite(&upsertCount, sizeof(upsertCount), 1, fp);
-    std::fwrite(&deleteCount, sizeof(deleteCount), 1, fp);
-
-    for (const auto &entry : upserts) {
-        uint32_t pathLen = static_cast<uint32_t>(entry.path.size());
-        uint32_t parentLen = static_cast<uint32_t>(entry.parent.size());
-        uint32_t nameLen = static_cast<uint32_t>(entry.name.size());
-        uint8_t flags = 0;
-        if (entry.is_dir) flags |= 0x1;
-        if (entry.is_hidden) flags |= 0x2;
-        uint8_t padding[7] = {0};
-        std::fwrite(&pathLen, sizeof(pathLen), 1, fp);
-        std::fwrite(&parentLen, sizeof(parentLen), 1, fp);
-        std::fwrite(&nameLen, sizeof(nameLen), 1, fp);
-        std::fwrite(&flags, sizeof(flags), 1, fp);
-        std::fwrite(padding, sizeof(padding), 1, fp);
-        std::fwrite(&entry.size, sizeof(entry.size), 1, fp);
-        std::fwrite(&entry.mtime, sizeof(entry.mtime), 1, fp);
-        std::fwrite(entry.path.data(), 1, pathLen, fp);
-        std::fwrite(entry.parent.data(), 1, parentLen, fp);
-        std::fwrite(entry.name.data(), 1, nameLen, fp);
-    }
-
-    for (const auto &deletedPath : deletes) {
-        uint32_t pathLen = static_cast<uint32_t>(deletedPath.size());
-        std::fwrite(&pathLen, sizeof(pathLen), 1, fp);
-        std::fwrite(deletedPath.data(), 1, pathLen, fp);
-    }
-
-    std::fflush(fp);
-    std::fclose(fp);
-    std::rename(tmp.c_str(), path.c_str());
 }
 
 int main(int argc, char **argv) {

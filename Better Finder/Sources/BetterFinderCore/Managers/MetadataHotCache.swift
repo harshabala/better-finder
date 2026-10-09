@@ -51,14 +51,7 @@ public final class MetadataHotCache {
             isHidden: isHidden,
             type: type
         )
-
-        cache.set(key, value: metadata)
-        cacheKeys.insert(key)
-        let metadataSize = estimateMemorySize(of: metadata)
-        currentMemoryBytes += metadataSize
-        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
-
-        return metadata
+        return store(metadata, for: key)
     }
 
     public func metadata(for url: URL, resourceValues: URLResourceValues?) -> FileMetadata? {
@@ -83,14 +76,7 @@ public final class MetadataHotCache {
             isHidden: isHidden,
             type: type
         )
-
-        cache.set(key, value: metadata)
-        cacheKeys.insert(key)
-        let metadataSize = estimateMemorySize(of: metadata)
-        currentMemoryBytes += metadataSize
-        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
-
-        return metadata
+        return store(metadata, for: key)
     }
 
     public func warm(urls: [URL]) {
@@ -127,14 +113,7 @@ public final class MetadataHotCache {
             isHidden: isHidden,
             type: type
         )
-
-        cache.set(key, value: metadata)
-        cacheKeys.insert(key)
-        let metadataSize = estimateMemorySize(of: metadata)
-        currentMemoryBytes += metadataSize
-        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
-
-        return metadata
+        return store(metadata, for: key)
     }
 
     private static func typeString(isDirectory: Bool, extension ext: String) -> String {
@@ -212,18 +191,19 @@ public final class MetadataHotCache {
         }
     }
 
+    private func store(_ metadata: FileMetadata, for key: String) -> FileMetadata {
+        cache.set(key, value: metadata)
+        cacheKeys.insert(key)
+        let metadataSize = estimateMemorySize(of: metadata)
+        currentMemoryBytes += metadataSize
+        CacheBudgetManager.shared.incrementUsage(name: "metadata", bytes: metadataSize)
+        return metadata
+    }
+
     private func estimateMemorySize(of metadata: FileMetadata) -> Int {
         let baseSize = 200
         let nameSize = metadata.name.utf8.count
         let typeSize = metadata.type.utf8.count
         return baseSize + nameSize + typeSize
-    }
-}
-
-final class FileMetadataBox: NSObject {
-    let value: FileMetadata
-
-    init(_ value: FileMetadata) {
-        self.value = value
     }
 }

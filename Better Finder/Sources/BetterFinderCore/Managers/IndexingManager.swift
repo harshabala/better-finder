@@ -54,9 +54,7 @@ public final class IndexingManager {
                 self.isIndexingSubject.send(false)
             }
 
-            let unique = Array(Set(urls.map { $0.standardizedFileURL }))
-                .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
-                .sorted { $0.path < $1.path }
+            let unique = self.uniqueEligibleURLs(urls, excluded: excluded)
 
             // Skip directories that haven't changed since last index
             let stalePaths = MetadataIndex.shared.staleDirectories(among: unique.map(\.path))
@@ -116,9 +114,7 @@ public final class IndexingManager {
                 )
             }
             
-            let unique = Array(Set(roots.map { $0.standardizedFileURL }))
-                .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
-                .sorted { $0.path < $1.path }
+            let unique = self.uniqueEligibleURLs(roots, excluded: excluded)
             progress.estimatedTotalDirectories = max(1, unique.count)
                 
             guard !unique.isEmpty else {
@@ -182,9 +178,7 @@ public final class IndexingManager {
             metadata: ["root_count": "\(roots.count)"]
         )
         let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
-        let unique = Array(Set(roots.map { $0.standardizedFileURL }))
-            .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
-            .sorted { $0.path < $1.path }
+        let unique = uniqueEligibleURLs(roots, excluded: excluded)
         
         guard !unique.isEmpty else { 
             PerformanceTelemetry.shared.recordEvent(
@@ -245,24 +239,14 @@ public final class IndexingManager {
             return
         }
         
-        let resourceKeys: [URLResourceKey] = [
-            .isDirectoryKey,
-            .isHiddenKey,
-            .fileSizeKey,
-            .contentModificationDateKey
-        ]
-        let options: FileManager.DirectoryEnumerationOptions = includeHidden
-            ? [.skipsPackageDescendants]
-            : [.skipsHiddenFiles, .skipsPackageDescendants]
-        
         guard let mtime = directoryMTime(url) else { return }
-        
+
         let urls = contentsOfDirectory(
             at: url,
-            includingPropertiesForKeys: resourceKeys,
-            options: options
+            includingPropertiesForKeys: Self.resourceKeys,
+            options: enumerationOptions(includeHidden: includeHidden)
         )
-        
+
         var entries: [MetadataIndex.IndexedEntry] = []
         entries.reserveCapacity(urls.count)
 
@@ -270,23 +254,7 @@ public final class IndexingManager {
             if IndexingPaths.isExcluded(fileURL.path, excluded: excluded) {
                 continue
             }
-            let values = resourceValues(for: fileURL, keys: Set(resourceKeys))
-            let isDir = values?.isDirectory ?? false
-            let isHidden = values?.isHidden ?? false
-            let size = Int64(values?.fileSize ?? 0)
-            let fileMtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-            let ext = fileURL.pathExtension
-            let entry = MetadataIndex.IndexedEntry(
-                path: fileURL.path,
-                parent: url.path,
-                name: fileURL.lastPathComponent,
-                extension_: ext,
-                isDirectory: isDir,
-                isHidden: isHidden,
-                size: size,
-                mtime: fileMtime
-            )
-            entries.append(entry)
+            entries.append(indexedEntry(for: fileURL, parent: url))
         }
 
         MetadataIndex.shared.replaceChildren(parentPath: url.path, entries: entries, directoryMTime: mtime)
@@ -309,16 +277,8 @@ public final class IndexingManager {
     private func indexRecursively(_ root: URL, includeHidden: Bool, excluded: [String], progress: inout ProgressState) {
         var stack: [URL] = [root]
         progress.estimatedTotalDirectories = max(progress.estimatedTotalDirectories, 1)
-        let resourceKeys: [URLResourceKey] = [
-            .isDirectoryKey,
-            .isHiddenKey,
-            .fileSizeKey,
-            .contentModificationDateKey
-        ]
-        let options: FileManager.DirectoryEnumerationOptions = includeHidden
-            ? [.skipsPackageDescendants]
-            : [.skipsHiddenFiles, .skipsPackageDescendants]
-        
+        let options = enumerationOptions(includeHidden: includeHidden)
+
         while let dir = stack.popLast() {
             progress.processedDirectories += 1
             publishProgress(&progress, status: "Indexing: \(dir.lastPathComponent)")
@@ -326,38 +286,23 @@ public final class IndexingManager {
                 AppLogger.shared.debug("Skipping excluded directory during indexing", category: .indexing, metadata: ["path": dir.path])
                 continue
             }
-            
+
             let urls = contentsOfDirectory(
                 at: dir,
-                includingPropertiesForKeys: resourceKeys,
+                includingPropertiesForKeys: Self.resourceKeys,
                 options: options
             )
-            
+
             var entries: [MetadataIndex.IndexedEntry] = []
             entries.reserveCapacity(urls.count)
-            
+
             for fileURL in urls {
                 if IndexingPaths.isExcluded(fileURL.path, excluded: excluded) {
                     continue
                 }
-                let values = resourceValues(for: fileURL, keys: Set(resourceKeys))
-                let isDir = values?.isDirectory ?? false
-                let isHidden = values?.isHidden ?? false
-                let size = Int64(values?.fileSize ?? 0)
-                let fileMtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-                let ext = fileURL.pathExtension
-                let entry = MetadataIndex.IndexedEntry(
-                    path: fileURL.path,
-                    parent: dir.path,
-                    name: fileURL.lastPathComponent,
-                    extension_: ext,
-                    isDirectory: isDir,
-                    isHidden: isHidden,
-                    size: size,
-                    mtime: fileMtime
-                )
+                let entry = indexedEntry(for: fileURL, parent: dir)
                 entries.append(entry)
-                if isDir {
+                if entry.isDirectory {
                     stack.append(fileURL)
                     progress.estimatedTotalDirectories += 1
                 }
@@ -367,6 +312,37 @@ public final class IndexingManager {
                 MetadataIndex.shared.replaceChildren(parentPath: dir.path, entries: entries, directoryMTime: mtime)
             }
         }
+    }
+
+    private static let resourceKeys: [URLResourceKey] = [
+        .isDirectoryKey,
+        .isHiddenKey,
+        .fileSizeKey,
+        .contentModificationDateKey
+    ]
+
+    private func uniqueEligibleURLs(_ urls: [URL], excluded: [String]) -> [URL] {
+        Array(Set(urls.map { $0.standardizedFileURL }))
+            .filter { !IndexingPaths.isExcluded($0.path, excluded: excluded) }
+            .sorted { $0.path < $1.path }
+    }
+
+    private func enumerationOptions(includeHidden: Bool) -> FileManager.DirectoryEnumerationOptions {
+        includeHidden ? [.skipsPackageDescendants] : [.skipsHiddenFiles, .skipsPackageDescendants]
+    }
+
+    private func indexedEntry(for fileURL: URL, parent: URL) -> MetadataIndex.IndexedEntry {
+        let values = resourceValues(for: fileURL, keys: Set(Self.resourceKeys))
+        return MetadataIndex.IndexedEntry(
+            path: fileURL.path,
+            parent: parent.path,
+            name: fileURL.lastPathComponent,
+            extension_: fileURL.pathExtension,
+            isDirectory: values?.isDirectory ?? false,
+            isHidden: values?.isHidden ?? false,
+            size: Int64(values?.fileSize ?? 0),
+            mtime: values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        )
     }
 
     private func publishProgress(_ state: inout ProgressState, status: String) {

@@ -45,7 +45,7 @@ public final class AppLogger {
         }
     }
 
-    public enum Category: String {
+    public enum Category: String, CaseIterable {
         case app
         case fileOperations = "fileops"
         case indexing
@@ -63,6 +63,7 @@ public final class AppLogger {
     public static let shared = AppLogger()
 
     private let subsystem: String
+    private let loggers: [Category: Logger]
     private let formatter = ISO8601DateFormatter()
     private let fileLoggingEnabled: Bool
     private let fileURL: URL?
@@ -71,6 +72,12 @@ public final class AppLogger {
     private init() {
         subsystem = Bundle.main.bundleIdentifier ?? "com.betterfinder.app"
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        var categoryLoggers: [Category: Logger] = [:]
+        for category in Category.allCases {
+            categoryLoggers[category] = Logger(subsystem: subsystem, category: category.rawValue)
+        }
+        loggers = categoryLoggers
 
         let env = ProcessInfo.processInfo.environment["BF_DEBUG_LOG"] ?? ""
         fileLoggingEnabled = env == "1" || env.lowercased() == "true"
@@ -158,7 +165,7 @@ public final class AppLogger {
         line: Int
     ) {
         let formatted = format(message: message, metadata: metadata, file: file, function: function, line: line)
-        let logger = Logger(subsystem: subsystem, category: category.rawValue)
+        let logger = loggers[category] ?? Logger(subsystem: subsystem, category: category.rawValue)
         logger.log(level: level.osLogType, "\(formatted, privacy: .private)")
         writeToFile(level: level, category: category, message: formatted)
     }

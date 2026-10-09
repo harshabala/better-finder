@@ -6,7 +6,7 @@ public final class NativeIndexer {
     private var lastDaemonArgs: DaemonArgs?
     private var consecutiveFailures: Int = 0
     private let maxConsecutiveFailures = 3
-    
+
     private struct DaemonArgs {
         let roots: [URL]
         let includeHidden: Bool
@@ -22,41 +22,14 @@ public final class NativeIndexer {
 
         guard let binaryURL = locateBinary(), !roots.isEmpty else { return false }
 
-
-        let dbPath = metadataIndexPath()
-        let mapPath = SharedIndexMap.mapURL()?.path ?? ""
-        let deltaPath = SharedIndexMap.deltaURL()?.path ?? ""
-        let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
-        var args: [String] = ["--db", dbPath, "--depth", "\(depth)"]
-        if !mapPath.isEmpty {
-            args.append(contentsOf: ["--map", mapPath])
-        }
-        if !deltaPath.isEmpty {
-            args.append(contentsOf: ["--delta", deltaPath])
-        }
-        for prefix in excluded {
-            args.append(contentsOf: ["--exclude", prefix])
-        }
-        if includeHidden { args.append("--include-hidden") }
-        for root in roots {
-            args.append(contentsOf: ["--root", root.path])
-        }
-
-        let process = Process()
-        process.executableURL = binaryURL
-        process.arguments = args
-        process.standardOutput = nil
-        process.standardError = nil
-        if !mapPath.isEmpty || !deltaPath.isEmpty {
-            var env = ProcessInfo.processInfo.environment
-            if !mapPath.isEmpty {
-                env["BF_INDEX_MAP_PATH"] = mapPath
-            }
-            if !deltaPath.isEmpty {
-                env["BF_INDEX_DELTA_PATH"] = deltaPath
-            }
-            process.environment = env
-        }
+        let launch = makeLaunch(
+            extraPrefix: [],
+            depth: depth,
+            includeHidden: includeHidden,
+            roots: roots,
+            heartbeatPath: nil
+        )
+        let process = makeProcess(binaryURL: binaryURL, launch: launch)
 
         do {
             try process.run()
@@ -74,42 +47,14 @@ public final class NativeIndexer {
             return true
         }
 
-        let dbPath = metadataIndexPath()
-        let mapPath = SharedIndexMap.mapURL()?.path ?? ""
-        let deltaPath = SharedIndexMap.deltaURL()?.path ?? ""
-        let heartbeatPath = heartbeatFilePath()
-        let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
-        var args: [String] = ["--daemon", "--interval", "\(max(5, interval))", "--db", dbPath, "--depth", "-1"]
-        if !mapPath.isEmpty {
-            args.append(contentsOf: ["--map", mapPath])
-        }
-        if !deltaPath.isEmpty {
-            args.append(contentsOf: ["--delta", deltaPath])
-        }
-        args.append(contentsOf: ["--heartbeat", heartbeatPath])
-        for prefix in excluded {
-            args.append(contentsOf: ["--exclude", prefix])
-        }
-        if includeHidden { args.append("--include-hidden") }
-        for root in roots {
-            args.append(contentsOf: ["--root", root.path])
-        }
-
-        let process = Process()
-        process.executableURL = binaryURL
-        process.arguments = args
-        process.standardOutput = nil
-        process.standardError = nil
-        if !mapPath.isEmpty || !deltaPath.isEmpty {
-            var env = ProcessInfo.processInfo.environment
-            if !mapPath.isEmpty {
-                env["BF_INDEX_MAP_PATH"] = mapPath
-            }
-            if !deltaPath.isEmpty {
-                env["BF_INDEX_DELTA_PATH"] = deltaPath
-            }
-            process.environment = env
-        }
+        let launch = makeLaunch(
+            extraPrefix: ["--daemon", "--interval", "\(max(5, interval))"],
+            depth: -1,
+            includeHidden: includeHidden,
+            roots: roots,
+            heartbeatPath: heartbeatFilePath()
+        )
+        let process = makeProcess(binaryURL: binaryURL, launch: launch)
 
         do {
             try process.run()
@@ -123,16 +68,74 @@ public final class NativeIndexer {
         }
     }
 
-    private func metadataIndexPath() -> String {
-        let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true)
-        if let dir = appDir {
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            return dir.appendingPathComponent("metadata-index.sqlite").path
+    private struct Launch {
+        let args: [String]
+        let mapPath: String
+        let deltaPath: String
+    }
+
+    private func makeLaunch(
+        extraPrefix: [String],
+        depth: Int,
+        includeHidden: Bool,
+        roots: [URL],
+        heartbeatPath: String?
+    ) -> Launch {
+        let dbPath = supportFilePath("metadata-index.sqlite")
+        let mapPath = SharedIndexMap.mapURL()?.path ?? ""
+        let deltaPath = SharedIndexMap.deltaURL()?.path ?? ""
+        let excluded = IndexingPaths.excludedPrefixes(defaults: .standard)
+
+        var args = extraPrefix
+        args.append(contentsOf: ["--db", dbPath, "--depth", "\(depth)"])
+        if !mapPath.isEmpty {
+            args.append(contentsOf: ["--map", mapPath])
         }
-        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("BetterFinder", isDirectory: true)
-        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
-        return fallback.appendingPathComponent("metadata-index.sqlite").path
+        if !deltaPath.isEmpty {
+            args.append(contentsOf: ["--delta", deltaPath])
+        }
+        if let heartbeatPath {
+            args.append(contentsOf: ["--heartbeat", heartbeatPath])
+        }
+        for prefix in excluded {
+            args.append(contentsOf: ["--exclude", prefix])
+        }
+        if includeHidden { args.append("--include-hidden") }
+        for root in roots {
+            args.append(contentsOf: ["--root", root.path])
+        }
+        return Launch(args: args, mapPath: mapPath, deltaPath: deltaPath)
+    }
+
+    private func makeProcess(binaryURL: URL, launch: Launch) -> Process {
+        let process = Process()
+        process.executableURL = binaryURL
+        process.arguments = launch.args
+        process.standardOutput = nil
+        process.standardError = nil
+        if !launch.mapPath.isEmpty || !launch.deltaPath.isEmpty {
+            var env = ProcessInfo.processInfo.environment
+            if !launch.mapPath.isEmpty {
+                env["BF_INDEX_MAP_PATH"] = launch.mapPath
+            }
+            if !launch.deltaPath.isEmpty {
+                env["BF_INDEX_DELTA_PATH"] = launch.deltaPath
+            }
+            process.environment = env
+        }
+        return process
+    }
+
+    private func supportFilePath(_ fileName: String) -> String {
+        let fileManager = FileManager.default
+        let dir: URL
+        if let supportURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            dir = supportURL.appendingPathComponent("BetterFinder", isDirectory: true)
+        } else {
+            dir = fileManager.temporaryDirectory.appendingPathComponent("BetterFinder", isDirectory: true)
+        }
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(fileName).path
     }
 
     private func locateBinary() -> URL? {
@@ -168,29 +171,18 @@ public final class NativeIndexer {
     // MARK: - Health Monitoring
 
     private func heartbeatFilePath() -> String {
-        let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        let appDir = supportURL?.appendingPathComponent("BetterFinder", isDirectory: true)
-        if let dir = appDir {
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            return dir.appendingPathComponent("indexer.heartbeat").path
-        }
-        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("BetterFinder", isDirectory: true)
-        try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
-        return fallback.appendingPathComponent("indexer.heartbeat").path
+        supportFilePath("indexer.heartbeat")
     }
 
     /// Check if daemon process is running and has updated heartbeat recently
     public func isDaemonHealthy(stalledThreshold: TimeInterval = 600) -> Bool {
-        // Check process is running
         guard let process = daemonProcess, process.isRunning else {
             return false
         }
 
-        // Check heartbeat file is recent
         let path = heartbeatFilePath()
         guard let attrs = fileAttributes(atPath: path),
               let modDate = attrs[.modificationDate] as? Date else {
-            // No heartbeat yet - daemon may still be starting
             return process.isRunning
         }
 
@@ -201,17 +193,14 @@ public final class NativeIndexer {
     /// Ensure daemon is running, auto-restarting if needed
     @discardableResult
     public func ensureDaemonRunning() -> Bool {
-        // If healthy, nothing to do
         if isDaemonHealthy() {
             return true
         }
 
-        // If we have saved args, try to restart
         guard let args = lastDaemonArgs else {
             return false
         }
 
-        // Check if we've failed too many times
         if consecutiveFailures >= maxConsecutiveFailures {
             AppLogger.shared.warning(
                 "Native indexer daemon restart skipped after repeated failures",

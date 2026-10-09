@@ -223,11 +223,14 @@ final class FileOperationEdgeCaseTests: XCTestCase {
             sources.append(source)
             dests.append(dest)
         }
+
+        let sourceURLs = sources
+        let destURLs = dests
         
         await withTaskGroup(of: Void.self) { group in
             for i in 0..<5 {
                 group.addTask {
-                    _ = await FileOperationQueue.shared.performMove(source: sources[i], dest: dests[i])
+                    _ = await FileOperationQueue.shared.performMove(source: sourceURLs[i], dest: destURLs[i])
                 }
             }
         }
@@ -249,11 +252,14 @@ final class FileOperationEdgeCaseTests: XCTestCase {
             sources.append(source)
             dests.append(dest)
         }
+
+        let sourceURLs = sources
+        let destURLs = dests
         
         await withTaskGroup(of: Void.self) { group in
             for i in 0..<5 {
                 group.addTask {
-                    _ = await FileOperationQueue.shared.performCopy(source: sources[i], dest: dests[i])
+                    _ = await FileOperationQueue.shared.performCopy(source: sourceURLs[i], dest: destURLs[i])
                 }
             }
         }
