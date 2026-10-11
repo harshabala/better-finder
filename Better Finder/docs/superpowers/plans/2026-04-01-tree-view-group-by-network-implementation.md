@@ -37,7 +37,7 @@
 - [ ] **Step 1: Verify build passes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -1177,7 +1177,7 @@ git commit -m "feat: add Services directory to BetterFinderCore sources"
 - [ ] **Step 1: Full build**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 

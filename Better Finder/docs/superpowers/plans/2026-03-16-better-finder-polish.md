@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 5.9, SPM, AppKit, Metal
 
-**Project root:** `/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder`
+**Project root:** `<local-path> Finder/Better Finder`
 
 **Build command:** `swift build --disable-sandbox` (from project root)
 
@@ -29,7 +29,7 @@ The debug log at line 140 references `allFiles` which is in scope (it's defined 
 
 Run from project root:
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | head -60
 ```
 
@@ -50,7 +50,7 @@ DebugLogger.shared.log("AsyncFileManager: Finished loading \(directoryPath). Ite
 - [ ] **Step 3: Rebuild to verify fix**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | head -60
 ```
 
@@ -98,7 +98,7 @@ static func makePipeline(device: MTLDevice) -> MTLRenderPipelineState? {
 - [ ] **Step 2: Rebuild to verify fix**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | head -60
 ```
 
@@ -107,7 +107,7 @@ Expected: No error from `MetalListRenderer.swift`.
 - [ ] **Step 3: Commit build fixes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Managers/AsyncFileManager.swift Sources/BetterFinderCore/Views/Modern/Metal/MetalListRenderer.swift
 git commit -m "fix: resolve AsyncFileManager scope error and MetalListRenderer Bundle.module fallback"
 ```
@@ -137,7 +137,7 @@ inspectorItem.isCollapsed = true
 - [ ] **Step 2: Build to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -175,7 +175,7 @@ borderView.layer?.cornerRadius = 0
 - [ ] **Step 2: Build to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -225,7 +225,7 @@ private func applyInitialSplitPositions() {
 - [ ] **Step 2: Build to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -263,14 +263,14 @@ This coalesces multiple resize events into a single layout pass (one frame at 60
 - [ ] **Step 3: Build to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 4: Commit layout changes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Views/MainWindowController.swift Sources/BetterFinderCore/Views/PaneController.swift Sources/BetterFinderCore/Views/Modern/ModernFileListView.swift
 git commit -m "fix: improve layout proportions, collapse inspector by default, debounce resize"
 ```
@@ -355,7 +355,7 @@ overlayShowWorkItem?.cancel()
 - [ ] **Step 5: Build to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -402,14 +402,14 @@ private func loadFavorites() {
 - [ ] **Step 2: Build to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 3: Commit speed & sidebar changes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/ViewControllers/FileListController.swift Sources/BetterFinderCore/Views/Modern/ModernSidebarView.swift
 git commit -m "fix: defer loading overlay for fast dirs, seed default favorites on first launch"
 ```
@@ -423,7 +423,7 @@ git commit -m "fix: defer loading overlay for fast dirs, seed default favorites 
 - [ ] **Step 1: Run quality gate**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh
 ```
 
@@ -432,7 +432,7 @@ Expected: All steps pass.
 - [ ] **Step 2: Run smoke launch test**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh --smoke-launch
 ```
 
@@ -443,7 +443,7 @@ Expected: App launches cleanly and exits after 5 seconds. Check `/tmp/betterfind
 Remove the duplicate `*2.swift` files that are excluded in Package.swift but clutter the repo:
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 rm "Sources/BetterFinderCore/Managers/SharedIndexMap 2.swift"
 rm "Sources/BetterFinderCore/Views/MetalShell/MetalShellRenderer 2.swift"
 rm "Sources/BetterFinderCore/Views/MetalShell/MetalShellView 2.swift"
@@ -454,7 +454,7 @@ Then remove the `exclude:` entries from `Package.swift` since the files no longe
 - [ ] **Step 4: Final commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add -A
 git commit -m "chore: remove duplicate files, clean up Package.swift excludes"
 ```

@@ -15,7 +15,7 @@
 - [ ] **Step 1: Verify build passes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -24,7 +24,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 2: Verify existing benchmark runs**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift run BetterFinderBench --help 2>&1 || swift build --disable-sandbox -Xswiftc -Xlinker -path 2>&1 | head -20
 ```
 
@@ -40,7 +40,7 @@ Expected: Help output or build progress
 - [ ] **Step 1: Read existing file**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 cat Sources/BetterFinderCore/Utilities/BenchmarkConfiguration.swift
 ```
 
@@ -69,7 +69,7 @@ extension Notification.Name {
 - [ ] **Step 3: Verify build**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | grep -E "(error:|BUILD)"
 ```
 
@@ -78,7 +78,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 4: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Utilities/BenchmarkConfiguration.swift
 git commit -m "feat: add global search benchmark notification names"
 ```
@@ -93,7 +93,7 @@ git commit -m "feat: add global search benchmark notification names"
 - [ ] **Step 1: Read the BenchmarkScenario enum section**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 sed -n '14,30p' Sources/BetterFinderBench/main.swift
 ```
 
@@ -145,7 +145,7 @@ private enum BenchmarkScenario: String {
 - [ ] **Step 3: Verify build**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | grep -E "(error:|BUILD)"
 ```
 
@@ -154,7 +154,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 4: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderBench/main.swift
 git commit -m "feat: add global-search scenario to benchmark harness"
 ```
@@ -169,7 +169,7 @@ git commit -m "feat: add global-search scenario to benchmark harness"
 - [ ] **Step 1: Read existing GlobalSearchManager**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 cat Sources/BetterFinderCore/Managers/GlobalSearchManager.swift
 ```
 
@@ -248,7 +248,7 @@ func search(query: String, limit: Int = 50, completion: @escaping ([FileMetadata
 - [ ] **Step 3: Verify build**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | grep -E "(error:|BUILD)"
 ```
 
@@ -257,7 +257,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 4: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Managers/GlobalSearchManager.swift
 git commit -m "feat: add telemetry events to GlobalSearchManager"
 ```
@@ -269,7 +269,7 @@ git commit -m "feat: add telemetry events to GlobalSearchManager"
 - [ ] **Step 1: Generate medium dataset for testing**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift run BetterFinderBench generate-dataset --dataset medium --output /tmp/betterfinder-dataset-medium 2>&1
 ```
 
@@ -291,7 +291,7 @@ Expected: ~10,000 files in dataset
 - [ ] **Step 1: Run benchmark with generated dataset**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 rm -rf /tmp/betterfinder-search-results
 swift run BetterFinderBench run \
     --scenario global-search \
@@ -329,7 +329,7 @@ Expected: Events with `search.global.results_visible` present
 - [ ] **Step 1: Read existing quality gate**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 cat scripts/quality_gate.sh
 ```
 
@@ -365,14 +365,14 @@ fi
 - [ ] **Step 3: Verify script syntax**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 bash -n scripts/quality_gate.sh && echo "Syntax OK" || echo "Syntax error"
 ```
 
 - [ ] **Step 4: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add scripts/quality_gate.sh
 git commit -m "feat: add global search benchmark to quality gate"
 ```
@@ -384,7 +384,7 @@ git commit -m "feat: add global search benchmark to quality gate"
 - [ ] **Step 1: Full build**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -393,7 +393,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 2: Run tests**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift test 2>&1 | tail -20
 ```
 
@@ -402,7 +402,7 @@ Expected: All tests pass
 - [ ] **Step 3: Run quality gate**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh --kpi-check 2>&1
 ```
 
@@ -411,7 +411,7 @@ Expected: All checks pass
 - [ ] **Step 4: Summarize changes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git log --oneline HEAD~6..HEAD
 ```
 

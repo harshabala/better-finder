@@ -16,7 +16,7 @@
 
 Run from project root:
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | grep -E "error:" | head -20
 ```
 
@@ -40,7 +40,7 @@ Sources/BetterFinderCore/Views/MainWindowController.swift:860:50: error: referen
 - [ ] **Step 1: Read the problematic code section**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 sed -n '840,875p' Sources/BetterFinderCore/Views/MainWindowController.swift
 ```
 
@@ -69,7 +69,7 @@ overlayView.autoresizingMask = [.width, .height] as NSAutoresizingMaskOptions
 - [ ] **Step 4: Rebuild to verify fix**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | grep -E "(error:|BUILD)"
 ```
 
@@ -78,7 +78,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 5: Commit build fix**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Views/MainWindowController.swift
 git commit -m "fix: resolve optional chaining and autoresizingMask errors in MainWindowController"
 ```
@@ -90,7 +90,7 @@ git commit -m "fix: resolve optional chaining and autoresizingMask errors in Mai
 - [ ] **Step 1: Run quality gate**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh
 ```
 
@@ -99,7 +99,7 @@ Expected: All steps pass
 - [ ] **Step 2: Run smoke launch**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh --smoke-launch
 ```
 
@@ -118,7 +118,7 @@ Expected: App launches cleanly, check `/tmp/betterfinder-smoke.log`
 - [ ] **Step 1: Attempt build to identify current errors**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | head -60
 ```
 
@@ -168,14 +168,14 @@ static func makePipeline(device: MTLDevice) -> MTLRenderPipelineState? {
 - [ ] **Step 4: Rebuild to verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | grep -E "(error:|BUILD)"
 ```
 
 - [ ] **Step 5: Commit if changes made**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Managers/AsyncFileManager.swift Sources/BetterFinderCore/Views/Modern/Metal/MetalListRenderer.swift
 git commit -m "fix: resolve AsyncFileManager scope error and MetalListRenderer Bundle.module fallback"
 ```
@@ -265,14 +265,14 @@ private func requestLayoutInvalidation() {
 - [ ] **Step 5: Build and verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 6: Commit layout changes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Views/MainWindowController.swift Sources/BetterFinderCore/Views/PaneController.swift Sources/BetterFinderCore/Views/Modern/ModernFileListView.swift
 git commit -m "fix: improve layout proportions, collapse inspector by default, debounce resize"
 ```
@@ -350,14 +350,14 @@ private func loadFavorites() {
 - [ ] **Step 6: Build and verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 7: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/ViewControllers/FileListController.swift Sources/BetterFinderCore/Views/Modern/ModernSidebarView.swift
 git commit -m "fix: defer loading overlay for fast dirs, seed default favorites on first launch"
 ```
@@ -369,14 +369,14 @@ git commit -m "fix: defer loading overlay for fast dirs, seed default favorites 
 - [ ] **Step 1: Run full quality gate**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh
 ```
 
 - [ ] **Step 2: Run smoke launch test**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh --smoke-launch
 cat /tmp/betterfinder-smoke.log
 ```
@@ -384,7 +384,7 @@ cat /tmp/betterfinder-smoke.log
 - [ ] **Step 3: Clean up duplicate files (optional)**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 rm -f "Sources/BetterFinderCore/Managers/SharedIndexMap 2.swift"
 rm -f "Sources/BetterFinderCore/Views/MetalShell/MetalShellRenderer 2.swift"
 rm -f "Sources/BetterFinderCore/Views/MetalShell/MetalShellView 2.swift"
@@ -395,7 +395,7 @@ Remove `exclude:` entries from `Package.swift` for these deleted files.
 - [ ] **Step 4: Final commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add -A
 git commit -m "chore: complete polish plan chunks 1-4"
 ```
@@ -409,7 +409,7 @@ git commit -m "chore: complete polish plan chunks 1-4"
 - [ ] **Step 1: Verify git status is clean**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git status
 ```
 
@@ -519,14 +519,14 @@ Modify `scripts/quality_gate.sh` to include:
 - [ ] **Step 4: Build and verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Managers/PerformanceTelemetry.swift
 git commit -m "feat: add PerformanceTelemetry with CVDisplayLink frame sampling"
 ```
@@ -626,14 +626,14 @@ Modify benchmark harness to capture memory/CPU during runs.
 - [ ] **Step 3: Build and verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 4: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Managers/ResourceMonitor.swift
 git commit -m "feat: add ResourceMonitor for memory/CPU KPI collection"
 ```
@@ -731,14 +731,14 @@ OperationTelemetry.shared.record(type: .copy, success: success, durationMs: dura
 - [ ] **Step 4: Build and verify**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 - [ ] **Step 5: Commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add Sources/BetterFinderCore/Managers/OperationTelemetry.swift
 git commit -m "feat: add OperationTelemetry for file operation reliability tracking"
 ```
@@ -752,7 +752,7 @@ git commit -m "feat: add OperationTelemetry for file operation reliability track
 - [ ] **Step 1: Run full quality gate with all new KPIs**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh
 ```
 
@@ -765,7 +765,7 @@ Update `docs/quality/polish-kpi-and-gap-framework.md` with achieved metrics.
 - [ ] **Step 3: Final commit**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 git add -A
 git commit -m "feat: complete all next-steps priorities with KPI telemetry"
 ```

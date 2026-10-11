@@ -1,7 +1,7 @@
 Building for production...
 [0/3] Write swift-version--58304C5D6DBC2206.txt
 [2/4] Compiling BetterFinderCore AppDelegate.swift
-/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/AsyncFileManager.swift:121:103: [1;31merror: [1;39mcannot find 'allFiles' in scope[0;0m
+<local-path> Finder/Better Finder/Sources/BetterFinderCore/Managers/AsyncFileManager.swift:121:103: [1;31merror: [1;39mcannot find 'allFiles' in scope[0;0m
 [0;36m119 |[0;0m                 }
 [0;36m120 |[0;0m                 
 [0;36m121 |[0;0m                 DebugLogger.shared.log("AsyncFileManager: Finished loading \(directoryPath). Items: \([4;39mallFiles[0;0m.count)")
@@ -9,7 +9,7 @@ Building for production...
 [0;36m122 |[0;0m                 continuation.finish()
 [0;36m123 |[0;0m             }
 
-/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Managers/IndexingManager.swift:169:17: [1;33mwarning: [1;39minitialization of immutable value 'path' was never used; consider replacing with assignment to '_' or removing it[0;0m [#no-usage]
+<local-path> Finder/Better Finder/Sources/BetterFinderCore/Managers/IndexingManager.swift:169:17: [1;33mwarning: [1;39minitialization of immutable value 'path' was never used; consider replacing with assignment to '_' or removing it[0;0m [#no-usage]
 [0;36m167 |[0;0m                 continue
 [0;36m168 |[0;0m             }
 [0;36m169 |[0;0m             let path = dir.path
@@ -17,7 +17,7 @@ Building for production...
 [0;36m170 |[0;0m             
 [0;36m171 |[0;0m             let urls = (try? fileManager.contentsOfDirectory(
 
-/Users/harshabalakrishnan/Documents/Better Finder/Better Finder/Sources/BetterFinderCore/Views/MetalShell/MetalShellView.swift:425:16: [1;33mwarning: [1;39mvalue 'window' was defined but never used; consider replacing with boolean test[0;0m [#no-usage]
+<local-path> Finder/Better Finder/Sources/BetterFinderCore/Views/MetalShell/MetalShellView.swift:425:16: [1;33mwarning: [1;39mvalue 'window' was defined but never used; consider replacing with boolean test[0;0m [#no-usage]
 [0;36m423 |[0;0m         let options: NSTrackingArea.Options = [.mouseMoved, .activeInKeyWindow, .inVisibleRect]
 [0;36m424 |[0;0m         addTrackingArea(NSTrackingArea(rect: bounds, options: options, owner: self, userInfo: nil))
 [0;36m425 |[0;0m         if let window = window {

@@ -2,7 +2,7 @@
 set -e
 
 APP_NAME="Better Finder"
-DMG_NAME="/Users/harshabalakrishnan/Downloads/BetterFinder_Installer.dmg"
+DMG_NAME="<local-path>"
 VOL_NAME="Better Finder"
 
 # 1. Build the App Bundle
@@ -33,4 +33,4 @@ echo "🧹 Cleaning up..."
 rm -rf "dmg_staging"
 
 echo "✅ DMG Created at: $DMG_NAME"
-open "/Users/harshabalakrishnan/Downloads"
+open "<local-path>"

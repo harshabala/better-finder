@@ -33,3 +33,10 @@ BetterFinderViewTests_*/
 
 # Benchmark and local artifact output
 artifacts/
+xcuserdata/
+*.tsbuildinfo
+.claude/launch.json
+.superpowers/
+data/app-state.json
+data/app-state.json.lock
+storage/logs/
