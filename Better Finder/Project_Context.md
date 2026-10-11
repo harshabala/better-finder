@@ -16571,7 +16571,7 @@ Use this exact flow before packaging/installing.
 ## 1) Fast quality gate
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh
 ```
 
@@ -16583,7 +16583,7 @@ This validates:
 ## 2) Launch smoke test (auto-exit)
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 ./scripts/quality_gate.sh --smoke-launch
 ```
 
@@ -18035,7 +18035,7 @@ final class ViewTests: XCTestCase {
 set -e
 
 APP_NAME="Better Finder"
-DMG_NAME="/Users/harshabalakrishnan/Downloads/BetterFinder_Installer.dmg"
+DMG_NAME="<local-path>"
 VOL_NAME="Better Finder"
 
 # 1. Build the App Bundle
@@ -18066,7 +18066,7 @@ echo "🧹 Cleaning up..."
 rm -rf "dmg_staging"
 
 echo "✅ DMG Created at: $DMG_NAME"
-open "/Users/harshabalakrishnan/Downloads"
+open "<local-path>"
 
 </file>
 

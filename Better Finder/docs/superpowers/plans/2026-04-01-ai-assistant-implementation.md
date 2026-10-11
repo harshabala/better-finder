@@ -37,7 +37,7 @@ Tests/BetterFinderTests/
 - [ ] **Step 1: Verify build passes**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 swift build --disable-sandbox 2>&1 | tail -5
 ```
 
@@ -53,7 +53,7 @@ Expected: BUILD SUCCEEDED
 - [ ] **Step 1: Create directories**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder"
+cd "<local-path> Finder/Better Finder"
 mkdir -p Sources/BetterFinderCore/Services/AI/Protocols
 mkdir -p Sources/BetterFinderCore/Services/AI/Managers
 mkdir -p Sources/BetterFinderCore/Services/AI/Local
@@ -1069,7 +1069,7 @@ git commit -m "feat: add AI model tests"
 - [ ] **Step 1: Full build**
 
 ```bash
-cd "/Users/harshabalakrishnan/Documents/Projects/Better Finder/Better Finder" && swift build --disable-sandbox 2>&1 | tail -5
+cd "<local-path> Finder/Better Finder" && swift build --disable-sandbox 2>&1 | tail -5
 ```
 
 Expected: BUILD SUCCEEDED
