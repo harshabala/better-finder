@@ -5,7 +5,7 @@ Use this exact flow before packaging/installing.
 ## 1) Fast quality gate
 
 ```bash
-cd "<local-path> Finder/Better Finder"
+cd "Better Finder"   # from the repo root
 ./scripts/quality_gate.sh
 ```
 
@@ -17,7 +17,7 @@ This validates:
 ## 2) Launch smoke test (auto-exit)
 
 ```bash
-cd "<local-path> Finder/Better Finder"
+cd "Better Finder"   # from the repo root
 ./scripts/quality_gate.sh --smoke-launch
 ```
 
