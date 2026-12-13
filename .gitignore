@@ -25,6 +25,10 @@ build_error.txt
 cpp_error.txt
 cpp_error_2.txt
 indexer_build_error.txt
+*_error.txt
+
+# Generated full-source dumps (regenerate locally if needed)
+full_source_code.md
 
 # Local temp folders used by tests
 TestTemp-*/
@@ -35,8 +39,26 @@ BetterFinderViewTests_*/
 artifacts/
 xcuserdata/
 *.tsbuildinfo
-.claude/launch.json
+.claude/
 .superpowers/
 data/app-state.json
 data/app-state.json.lock
 storage/logs/
+
+# Secrets / env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.cer
+*.mobileprovision
+
+# Editors and local agent folders
+.idea/
+.vscode/
+.worktrees/
+.worktrees*/
+.aistudio/
+.brand-preview/
